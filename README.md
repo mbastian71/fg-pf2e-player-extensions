@@ -2,18 +2,12 @@
 
 Four small helpers for the character sheet of the Pathfinder Second Edition ruleset (`PFRPG2`) in Fantasy Grounds Unity.
 
-**All are off by default.** Each player switches them on for their own character by typing a command in chat; the GM can do it
-for a character too. Until then the character looks and behaves as before, and nothing is saved on it.
-
-| Extension | On / off | What it does |
+| Extension | Type this to switch it on | What it does |
 |---|---|---|
-| **Heightened Cast** | `/hc on` · `/hc off` | Casts or prepares a spell at a higher rank from its one sheet entry and counts the slot. Adds signature spell boxes for spontaneous casters. **Undo cast** gives back a slot spent by mistake |
-| **Sorcerer Bloodline** | `/sb on` · `/sb off` | Lists your bloodline's spells, shows them in dark red at the top of each rank and adds them at level up |
-| **Scrounger** | `/sc on` · `/sc off` | For the Magical Scrounger feat: lists the magic items you may make, with full-text search. Needs the feat on the sheet |
-| **Arcane Evolution** | `/ae on` · `/ae off` | For the sorcerer feat: pick one arcane spell. One from your repertoire becomes a signature spell, one from your Arcane Evolution book joins the repertoire as "Name (AE)" |
-
-`/hc`, `/sb`, `/sc` and `/ae` open the windows; the first time, that also switches the extension on. `/hc help` and so on list
-all commands.
+| **Heightened Cast** | `/hc on` | Casts or prepares a spell at a higher rank from its one sheet entry and counts the slot. Adds signature spell boxes for spontaneous casters. **Undo cast** gives back a slot |
+| **Sorcerer Bloodline** | `/sb on` | Lists your bloodline's spells, shows them in dark red at the top of each rank and adds them at level up |
+| **Scrounger** | `/sc on` | For the Magical Scrounger feat: lists the magic items you may make, with full-text search. Needs the feat on the sheet |
+| **Arcane Evolution** | `/ae on` | For the sorcerer feat: pick one arcane spell. One from your repertoire becomes a signature spell, one from your Arcane Evolution book joins the repertoire as "Name (AE)" |
 
 ## Install (GM)
 
@@ -22,37 +16,24 @@ all commands.
 2. Put them into the `extensions` folder of your Fantasy Grounds data folder (Launcher › Settings › *Data Folder*).
 3. Restart Fantasy Grounds and tick them when you load the campaign. Players get them from the GM automatically.
 
-## Good to know
+## Switch on (each player)
 
-- **Early version.** They are in use in one group; not every function has been tried in a live game yet.
-- **Signature spells:** one per rank, as in the rules; the box refuses more. If a feat allows more: `/hc siglimit all 2`, or `/hc siglimit 3 2`
-  for rank 3 only. An animist's apparition spells have no limit. A bard's, oracle's or sorcerer's 10th-rank slot can't be used for heightening.
-- **Heightened Cast** isn't for innate spells, a cleric's Divine Font or for archetypes without signature spells (Halcyon Speaker, Oatia Skysage). Other
-  spellcasting archetypes get 1 to 3 signature spells in total.
-- **Arcane Evolution: which spells count?** Your repertoire, and the book in its window: drop the spells you learned there. As a house rule,
-  `/ae others on` also counts the spells of your other arcane classes, such as a wizard dedication or Halcyon Speaker. It is off by default.
-  Casting the signature spell at higher ranks needs Heightened Cast too.
-- **Arcane Evolution: how long?** The pick stays over a rest until you choose another. If you change it during the day, slots already cast
-  with the added spell show as free again; chat tells you how many.
-- **Sorcerer Bloodline: when are spells added?** At level up, and all missing ones at once when you open the window or type `/sb sync`. A spell
-  you delete later isn't added again.
-- **Scrounger** only lists items; it doesn't make them temporary. An item you drag to the inventory stays until you delete it. Orange items need a
-  look at the text. Players may not see items from GM-only modules such as GM Core: ask the GM to run `/sc`.
-- **Sorcerer Bloodline with the Sorcerer Dedication:** the archetype grants no bloodline gifts, so those are only listed, not added.
-- **`off` keeps your data** for the next `on`. Only `/ae off` also takes back the current pick.
-- **Before you remove Heightened Cast,** everyone who used it types `/hc cleanup` with it still loaded. That removes its heightened copies
-  and slot counters and switches it off.
-- **Before you remove Arcane Evolution,** take back the pick with `/ae off`, so no "(AE)" copy stays on the sheet.
-- **Scrounger and Sorcerer Bloodline** need no preparation: the items and spells you added stay as normal entries.
-- **Errors** are in `console.log` in the data folder.
+**Everything is off until you switch it on**, and until then nothing on the character changes. Type the command from the table in chat; the GM can do it for a
+character too.
 
-## For developers
+- `/hc`, `/sb`, `/sc` and `/ae` open the windows; the first time, that also switches the extension on. `/hc help` and so on list all commands.
+- `/hc off` and so on switch it off again. Your data is kept for the next `on`.
 
-`extensions/<name>/` holds the source, `tests/<name>.lua` its offline tests. `tests/run.sh` runs them all and checks the syntax of every script
-(needs Python 3 and Lua, preferably 5.1 like Fantasy Grounds).
+## Before you remove one
 
-`./build.sh` makes the `.ext` files in `dist/` (macOS, Linux or WSL; needs Python 3 and `zip`). `./build.sh --install` also
-copies them to Fantasy Grounds; outside Linux, set `FGDATA` to your data folder first.
+- **Heightened Cast:** everyone who used it types `/hc cleanup` first. That removes its heightened copies and slot counters.
+- **Arcane Evolution:** type `/ae off` first, so no "(AE)" copy stays on the sheet.
+- The other two need nothing: the items and spells you added stay as normal entries.
+
+## More
+
+[Details](docs/DETAILS.md): signature spell limits, which spells count for Arcane Evolution, developer notes. **Early version:** in use in one group; not every
+function has been tried in a live game yet. Errors are in `console.log` in the data folder.
 
 ## License
 
