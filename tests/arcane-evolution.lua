@@ -303,5 +303,38 @@ check(normName("*(S) (B) Glimmer Bolt (Rank 4)") == "glimmer bolt" and normName(
 
 check(enabledPath(DB.findNode(C)) == C .. ".ae_enabled" and enabledPath(nil) == nil, "enabledPath for live sheet controls");
 
+-- The pick is found by its mark: moved to another rank, or on an imported character
+Session.IsHost = true;
+local M = "charsheet.id-00055"; local MS = M .. ".spellset.id-00001";
+set(M .. ".name", "Bob"); set(M .. ".featlist.id-00001.name", "Arcane Evolution"); set(M .. ".ae_enabled", 1);
+set(MS .. ".label", "Sorcerer"); set(MS .. ".castertype", "spontaneous"); set(MS .. ".tradition", "arcane");
+for r = 0, 9 do set(MS .. ".levels.level" .. r .. ".level", r); set(MS .. ".availablelevel" .. r, 3); newChild(abs(MS .. ".levels.level" .. r), "spells") end
+set(MS .. ".levels.level2.spells.id-00001.name", "Own Spell"); set(MS .. ".levels.level2.spells.id-00001.level", 2); set(MS .. ".levels.level2.spells.id-00001.traditions", "Arcane");
+set("spelldesc.id-90001.name", "Glow"); set("spelldesc.id-90001.level", 1); set("spelldesc.id-90001.traditions", "Arcane");
+local nodeM = DB.findNode(M);
+local function added() local a = {}; for r = 0, 9 do for _, v in pairs(DB.getChildList(MS .. ".levels.level" .. r .. ".spells")) do if DB.getValue(v, "ae_added", 0) == 1 then table.insert(a, v) end end end return a end
+addToBook(nodeM, "spelldesc", "spelldesc.id-90001");
+pick(nodeM, "Glow", 3);
+local nodeAE = added()[1];
+check(nodeAE ~= nil, "picked for the move test");
+check(string.find(addToBook(nodeM, "spell", DB.getPath(nodeAE)), "temporary copy", 1, true) ~= nil, "the (AE) copy is refused in the book");
+local nodeMoved = DB.createChild(DB.findNode(MS .. ".levels.level5.spells"));
+DB.copyNode(nodeAE, nodeMoved); DB.deleteNode(nodeAE); DB.setValue(nodeMoved, "cast", "number", 2);
+check(string.find(getPickText(M), "at rank 5", 1, true) ~= nil, "window follows the move: " .. getPickText(M));
+local sPick = pick(nodeM, "Own Spell");
+check(#added() == 0 and string.find(sPick, "2 slots already cast", 1, true) ~= nil, "moved copy removed, freed slots named: " .. sPick);
+local nodeOwn = DB.findNode(MS .. ".levels.level2.spells.id-00001");
+check(DB.getValue(nodeOwn, "ae_signature") == 1, "signature pick set");
+deepCopy(nodeM, newChild(DB.findNode("charsheet"), "id-00056"));
+clearPick(DB.findNode("charsheet.id-00056"));
+local nodeOwn2 = DB.findNode("charsheet.id-00056.spellset.id-00001.levels.level2.spells.id-00001");
+check(DB.getValue(nodeOwn2, "ae_signature") == 0 and DB.getValue(nodeOwn2, "hc_signature", 0) == 0 and DB.getValue(nodeOwn, "ae_signature") == 1, "imported character: only its own mark is cleared");
+DB.setValue(nodeOwn, "ae_signature", "number", 0);
+check(string.find(getPickText(M), "changed by hand", 1, true) ~= nil, "mark gone: the window says so");
+pick(nodeM, "Glow", 3); DB.deleteNode(added()[1]);
+check(string.find(getPickText(M), "deleted from the sheet", 1, true) ~= nil, "copy deleted by hand: the window says so");
+set("spelldesc.id-90001.name", "Other");
+check(string.find(pick(nodeM, "Glow", 3), "now leads to Other", 1, true) ~= nil, "book link to another spell is refused");
+
 print(string.format("%d ok, %d failed", nOk, nFail));
 os.exit(nFail == 0 and 0 or 1);

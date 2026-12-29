@@ -4,7 +4,7 @@
 <root>
 	<string name="sc_title">Cobble Together (Magical Scrounger)</string>
 	<string name="sc_button_tooltip">Cobble Together: magic items Magical Scrounger can make</string>
-	<string name="sc_hint">Common, magical, held / wielded / worn, no consumables, runes or items with runes. Orange: check by hand. Click a name for details; drag the link icon to the inventory.</string>
+	<string name="sc_hint">Common, magical, held / wielded / worn, no consumables, runes or items with runes. Orange: check by hand. Click a name for details. Drag the link icon to the inventory (the item is permanent there: delete it yourself).</string>
 	<string name="sc_label_search">Search</string>
 	<string name="sc_search_tooltip">All words must appear in the name, traits, type, usage, craft requirements or description. "two words" = phrase, -word = without.</string>
 	<string name="sc_label_maxlevel">Max level</string>
@@ -207,6 +207,7 @@
 			local _nTotal = 0;
 			local _nShown = 0;
 			local _bOpened = false;
+			local _nMax = nil;
 			function onInit()
 				title.setValue(Interface.getString("sc_title"));
 				_bFilling = true;
@@ -221,8 +222,14 @@
 				local nodeChar = (_sChar ~= "") and DB.findNode(_sChar) or nil;
 				header.setValue(Scrounger.getHeader(nodeChar));
 				_bFilling = true;
-				if nodeChar and bNewChar then
-					maxlevel.setValue(Scrounger.getMaxLevel(nodeChar));
+				-- After a level up the old limit is wrong, typed or not.
+				local nMax = nodeChar and Scrounger.getMaxLevel(nodeChar);
+				if nodeChar and (bNewChar or nMax ~= _nMax) then
+					maxlevel.setValue(nMax);
+				end
+				_nMax = nMax;
+				if bNewChar then
+					detail.setValue(Scrounger.getIntro());
 				end
 				if sSearch and sSearch ~= "" then
 					search.setValue(sSearch);

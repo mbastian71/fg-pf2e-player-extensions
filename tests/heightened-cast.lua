@@ -30,6 +30,7 @@ DB = {
 	getChildList = function(n, p) if type(n) == "string" then n = abs(n) else n = walk(n, p or "", false) end
 		local a = {}; if n then for _, k in ipairs(n.order) do table.insert(a, n.kids[k]) end end return a end,
 	getName = function(n) return n.name end,
+	getType = function(n) return n.value ~= nil and "string" or "node" end,
 	getPath = function(n) local a = {}; while n and n.parent do table.insert(a, 1, n.name); n = n.parent end return table.concat(a, ".") end,
 	createChild = function(n, s) if s then return n.kids[s] or newChild(n, s) end nIds = nIds + 1; return newChild(n, string.format("id-9%04d", nIds)) end,
 	getParent = function(n) return n and n.parent end,
@@ -490,6 +491,63 @@ check(HELP == nil, "HELP stays local");
 fSlash("hc", "x"); check(string.find(last(), "usage: /hc <rank> <spell>", 1, true) ~= nil, "cast usage names the cast command: " .. last());
 fSlash("hc", "prepare x"); check(string.find(last(), "usage: /hc prepare", 1, true) ~= nil, "prepare usage names the prepare command: " .. last());
 check(enabledPath(DB.findNode(C)) == C .. ".hc_enabled" and enabledPath(nil) == nil, "enabledPath for live sheet controls");
+
+-- An original corrected by hand after the preview made its copy
+local D = "charsheet.id-00077"; local K = D .. ".spellset.id-00001";
+set(D .. ".name", "Bob"); set(D .. ".hc_enabled", 1); set(D .. ".level", 17);
+set(K .. ".label", "Sorcerer"); set(K .. ".castertype", "spontaneous");
+set(D .. ".classes.id-00001.name", "Sorcerer");
+for r = 0, 10 do set(K .. ".levels.level" .. r .. ".level", r); set(K .. ".availablelevel" .. r, 3) end
+local Z = K .. ".levels.level1.spells.id-00001";
+set(Z .. ".name", "Zip"); set(Z .. ".level", 1); set(Z .. ".hc_signature", 1);
+set(Z .. ".actions.id-00001.type", "damage"); set(Z .. ".actions.id-00001.damagelist.id-00001.dice", { "d4" });
+local sCopy = getPreviewCopy(Z, 5);
+local function die(s) return DB.getValue(DB.findNode(s), "actions.id-00001.damagelist.id-00001.dice")[1] end
+check(sCopy ~= nil and die(sCopy) == "d4", "preview copy made");
+castFromWindow(Z, 5);
+set(Z .. ".actions.id-00001.damagelist.id-00001.dice", { "d12" });
+check(getPreviewCopy(Z, 5) == sCopy and die(sCopy) == "d12", "original corrected: the same copy follows");
+check(getWindowCastCount(Z, 5) == 1, "... and keeps its cast count");
+set(sCopy .. ".actions.id-00001.damagelist.id-00001.dice", { "d6" });
+getPreviewCopy(Z, 5);
+check(die(sCopy) == "d6", "original unchanged: an edit on the copy stays");
+set(sCopy .. ".sf_sig", "rank fix"); set(Z .. ".actions.id-00001.damagelist.id-00001.dice", { "d10" });
+getPreviewCopy(Z, 5);
+check(die(sCopy) == "d6", "a copy corrected for its rank stays");
+set(Z .. ".sf_sig", "fixed");
+getPreviewCopy(Z, 5);
+check(die(sCopy) == "d10" and DB.getValue(DB.findNode(sCopy), "sf_sig") == "fixed", "a corrected original replaces it, mark included");
+
+-- 10th rank, apparition spells, Divine Font, siglimit total, over the limit
+Session.IsHost = true;
+local ok10, s10 = castFromWindow(Z, 10);
+check(not ok10 and string.find(s10, "10th-rank slot", 1, true) ~= nil, "10th-rank slot refused: " .. tostring(s10));
+local tInfo = getSpellInfo(Z);
+check(tInfo.aRanks[#tInfo.aRanks] == 9, "window offers ranks up to 9");
+set(K .. ".label", "Animist Apparition"); check(getSignatureLimit(DB.findNode(K), 3) > 20, "apparition spells: no limit");
+set(K .. ".label", "Divine Font"); check(not isHeightenClass(DB.findNode(K)), "Divine Font: no heightening");
+set(K .. ".label", "Sorcerer");
+ActorManager = { resolveActor = function(n) return { node = n } end, isPC = function() return true end, getCreatureNode = function(r) return r.node end };
+CombatManager = { getActiveCT = function() return DB.findNode(D) end };
+fSlash("hc", "siglimit total 3");
+check(string.find(last(), "not an archetype class", 1, true) ~= nil and DB.getValue(DB.findNode(K), "hc_signaturetotal") == nil, "siglimit total refused: " .. last());
+check(getOverLimitText(D) == nil, "within the limit: no note");
+set(K .. ".levels.level1.spells.id-00002.name", "Zap"); set(K .. ".levels.level1.spells.id-00002.hc_signature", 1);
+check(string.find(getOverLimitText(D) or "", "rank 1 (2 of 1)", 1, true) ~= nil, "two ticks at rank 1: " .. tostring(getOverLimitText(D)));
+set(Z .. ".ae_signature", 1); toggleSignature(DB.findNode(Z), 0);
+check(DB.getValue(DB.findNode(Z), "ae_signature") == 0, "box clicked: no longer Arcane Evolution's pick");
+set(Z .. ".hc_signature", 1);
+
+-- A duplicated character: stored paths follow the new id
+local E2 = "charsheet.id-00078";
+deepCopy(DB.findNode(D), newChild(DB.findNode("charsheet"), "id-00078"));
+check(getWindowCastCount(E2 .. string.sub(Z, #D + 1), 5) == 1, "duplicate: its own copy is found");
+check(undoFromWindow(E2 .. string.sub(Z, #D + 1), 5) and DB.getValue(E2 .. ".spellset.id-00001.levels.level5.hc_castlog", "") == "" and getWindowCastCount(Z, 5) == 1, "duplicate: undo changes only itself");
+
+-- /hc cleanup
+fSlash("hc", "cleanup");
+check(DB.findNode(K .. ".hc_levels") == nil and DB.getValue(DB.findNode(K), "levels.level5.hc_cast") == 0 and not isEnabled(DB.findNode(D)), "cleanup: " .. last());
+check(DB.getValue(DB.findNode(Z), "hc_signature") == 1, "cleanup keeps the signature ticks");
 
 print(nFail == 0 and "ALL OK" or (nFail .. " FAILED"));
 os.exit(nFail == 0 and 0 or 1);

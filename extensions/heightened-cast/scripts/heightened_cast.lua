@@ -140,16 +140,6 @@ local function stripSignaturePrefix(s)
 	end
 end
 
--- The original of a copy, or nil if it is gone. The name check guards against a deleted
--- original whose node path now belongs to another spell.
-local function sourceOf(nodeCopy)
-	local nodeSource = DB.findNode(DB.getValue(nodeCopy, "hc_source", ""));
-	if nodeSource and normName(DB.getValue(nodeSource, "name", "")) == normName(DB.getValue(nodeCopy, "name", "")) then
-		return nodeSource;
-	end
-	return nil;
-end
-
 -- The character node above any node on a character sheet.
 local function charAbove(node)
 	while node do
@@ -157,6 +147,27 @@ local function charAbove(node)
 			return node;
 		end
 		node = DB.getParent(node);
+	end
+	return nil;
+end
+
+-- A stored path (hc_source, hc_castlog) on the character that holds node: a duplicated or imported
+-- character has a new id, while its stored paths still name the old one.
+local function localPath(node, sPath)
+	local nodeChar = charAbove(node);
+	if not nodeChar then
+		return sPath;
+	end
+	local sRest = string.match(sPath or "", "^charsheet%.[^%.]+(%..+)$");
+	return sRest and (DB.getPath(nodeChar) .. sRest) or sPath;
+end
+
+-- The original of a copy, or nil if it is gone. The name check guards against a deleted
+-- original whose node path now belongs to another spell.
+local function sourceOf(nodeCopy)
+	local nodeSource = DB.findNode(localPath(nodeCopy, DB.getValue(nodeCopy, "hc_source", "")));
+	if nodeSource and normName(DB.getValue(nodeSource, "name", "")) == normName(DB.getValue(nodeCopy, "name", "")) then
+		return nodeSource;
 	end
 	return nil;
 end
@@ -236,7 +247,7 @@ end
 -- they were learned at): Halcyon Speaker (own slots) and Oatia Skysage (fixed spells, no basic
 -- spellcasting benefits). Every other archetype repertoire gets signature spells through the basic
 -- spellcasting benefits. Matched by the class label, as in FG's sheets.
-local NO_HEIGHTEN = { "halcyon", "skysage", "innate" };
+local NO_HEIGHTEN = { "halcyon", "skysage", "innate", "divine font" };
 function isHeightenClass(nodeClass)
 	if not nodeClass or DB.getValue(nodeClass, "castertype", "") == "points" then
 		return false;
@@ -283,6 +294,21 @@ local function availableSlots(nodeClass, nRank)
 	return nAvail;
 end
 
+-- Bards, oracles and sorcerers get their 10th-rank slot only for the two 10th-rank spells that come
+-- with it (Magnum Opus, Oracular Clarity, Bloodline Paragon): no heightened signature spells there.
+local NO_RANK_10 = { "bard", "oracle", "sorcerer" };
+local function highestHeightenRank(nodeClass)
+	if DB.getValue(nodeClass, "castertype", "") == "spontaneous" then
+		local sLabel = string.lower(DB.getValue(nodeClass, "label", ""));
+		for _, sWord in ipairs(NO_RANK_10) do
+			if string.find(sLabel, sWord, 1, true) then
+				return 9;
+			end
+		end
+	end
+	return 10;
+end
+
 local function maxSlotRank(nodeClass)
 	local n = 0;
 	for nRank = 1, 10 do
@@ -300,7 +326,7 @@ local function heightenRanks(nodeSpell)
 	local nBase = math.max(DB.getValue(nodeSpell, "level", 1), 1);
 	local nList = slotRankOf(nodeSpell);
 	local aRanks = {};
-	for nRank = nBase, 10 do
+	for nRank = nBase, highestHeightenRank(nodeClass) do
 		if nRank ~= nList and availableSlots(nodeClass, nRank) > 0 then
 			table.insert(aRanks, nRank);
 		end
@@ -341,11 +367,80 @@ end
 
 local function findCopy(nodeClass, nRank, sSourcePath, sRoot)
 	for _, nodeSpell in pairs(DB.getChildList(nodeClass, (sRoot or "levels") .. ".level" .. nRank .. ".spells")) do
-		if isCopy(nodeSpell) and DB.getValue(nodeSpell, "hc_source", "") == sSourcePath and sourceOf(nodeSpell) then
+		if isCopy(nodeSpell) and localPath(nodeSpell, DB.getValue(nodeSpell, "hc_source", "")) == sSourcePath and sourceOf(nodeSpell) then
 			return nodeSpell;
 		end
 	end
 	return nil;
+end
+
+-- A node's content as text (children by name), for the checksum below.
+local contentOf;
+contentOf = function(node)
+	local v, v2 = nil, nil;
+	if DB.getType(node) ~= "node" then
+		v, v2 = DB.getValue(node); -- a link has two values
+	end
+	if type(v) == "table" then
+		local a = {};
+		for _, x in ipairs(v) do
+			table.insert(a, tostring(x));
+		end
+		v = table.concat(a, ",");
+	end
+	local aKids = {};
+	for _, nodeKid in pairs(DB.getChildList(node)) do
+		table.insert(aKids, DB.getName(nodeKid) .. "=" .. contentOf(nodeKid));
+	end
+	table.sort(aKids);
+	return tostring(v or "") .. "|" .. tostring(v2 or "") .. "{" .. table.concat(aKids, ";") .. "}";
+end
+
+-- What a copy takes over from its original: the actions, and the marks and undo data that
+-- PF2e: Character Fixes leaves on a corrected spell.
+local COPY_PARTS = { "actions", "sf_undo", "sr_undo", "sf_sig", "sr_sig" };
+
+local function checksum(nodeSpell)
+	local n = 7;
+	for _, sPart in ipairs(COPY_PARTS) do
+		local nodePart = DB.getChild(nodeSpell, sPart);
+		local s = sPart .. (nodePart and contentOf(nodePart) or "");
+		for i = 1, #s do
+			n = (n * 31 + string.byte(s, i)) % 2147483647;
+		end
+	end
+	return n;
+end
+
+local function isCorrected(node)
+	return DB.getValue(node, "sf_sig", "") ~= "" or DB.getValue(node, "sr_sig", "") ~= "";
+end
+
+-- Brings an existing copy up to date if its original's actions changed since it was made. The node
+-- stays (cast log and undo point to it). A copy corrected on its own, for its rank, keeps that.
+local function refreshCopy(nodeSpell, nodeCopy)
+	if not Session.IsHost and not DB.isOwner(nodeCopy) then
+		return;
+	end
+	local nSum = checksum(nodeSpell);
+	if DB.getValue(nodeCopy, "hc_sum", -1) == nSum or (isCorrected(nodeCopy) and not isCorrected(nodeSpell)) then
+		return;
+	end
+	for _, sPart in ipairs(COPY_PARTS) do
+		local nodeOld = DB.getChild(nodeCopy, sPart);
+		if nodeOld then
+			DB.deleteNode(nodeOld);
+		end
+		local nodeNew = DB.getChild(nodeSpell, sPart);
+		if nodeNew then
+			if sPart == "sf_sig" or sPart == "sr_sig" then
+				DB.setValue(nodeCopy, sPart, "string", DB.getValue(nodeSpell, sPart, ""));
+			else
+				DB.copyNode(nodeNew, DB.createChild(nodeCopy, sPart));
+			end
+		end
+	end
+	DB.setValue(nodeCopy, "hc_sum", "number", nSum);
 end
 
 -- The copy of nodeSpell in the rank-nRank list, created if missing. Returns the node, or nil.
@@ -355,6 +450,7 @@ local function getOrCreateCopy(nodeSpell, nodeClass, nRank, sKind)
 	local sRoot = (sKind == "window") and HIDDEN or "levels";
 	local nodeCopy = findCopy(nodeClass, nRank, sPath, sRoot);
 	if nodeCopy then
+		refreshCopy(nodeSpell, nodeCopy);
 		return nodeCopy;
 	end
 	local nodeList = ensureRankList(nodeClass, nRank, sRoot);
@@ -367,6 +463,7 @@ local function getOrCreateCopy(nodeSpell, nodeClass, nRank, sKind)
 	DB.setValue(nodeCopy, "hc_copy", "number", 1);
 	DB.setValue(nodeCopy, "hc_kind", "string", sKind);
 	DB.setValue(nodeCopy, "hc_source", "string", sPath);
+	DB.setValue(nodeCopy, "hc_sum", "number", checksum(nodeSpell));
 	DB.setValue(nodeCopy, "cast", "number", 0);
 	DB.setValue(nodeCopy, "prepared", "number", 0);
 	DB.setValue(nodeCopy, "hc_signature", "number", 0);
@@ -375,7 +472,8 @@ end
 
 -- Removes heightened copies on a character.
 --   sWhen "rest":     cast copies (spontaneous) always, prepared copies once no longer prepared;
---   sWhen "prepared": prepared copies ("reset prepared" on a class).
+--   sWhen "prepared": prepared copies ("reset prepared" on a class);
+--   sWhen "all":      every copy (/hc cleanup).
 -- Copies without hc_kind (v0.2.0) count as prepared copies.
 function removeCopies(nodeChar, sWhen)
 	local nRemoved = 0;
@@ -386,7 +484,9 @@ function removeCopies(nodeChar, sWhen)
 				if isCopy(nodeSpell) then
 					local bCastCopy = (DB.getValue(nodeSpell, "hc_kind", "") == "cast");
 					local bRemove;
-					if sWhen == "rest" then
+					if sWhen == "all" then
+						bRemove = true;
+					elseif sWhen == "rest" then
 						bRemove = bCastCopy or DB.getValue(nodeSpell, "prepared", 0) <= 0;
 					else
 						bRemove = not bCastCopy;
@@ -528,7 +628,7 @@ end
 local function castNames(nodeLevel)
 	local aNames = {};
 	for _, sPath in ipairs(splitLines(DB.getValue(nodeLevel, "hc_castlog", ""))) do
-		local nodeCopy = DB.findNode(sPath);
+		local nodeCopy = DB.findNode(localPath(nodeLevel, sPath));
 		table.insert(aNames, nodeCopy and DB.getValue(nodeCopy, "name", "?") or "?");
 	end
 	return table.concat(aNames, ", ");
@@ -549,7 +649,7 @@ function undoHeightenedCast(nodeLevel)
 		return false;
 	end
 	local aLog = splitLines(DB.getValue(nodeLevel, "hc_castlog", ""));
-	local nodeCopy = DB.findNode(table.remove(aLog) or "");
+	local nodeCopy = DB.findNode(localPath(nodeLevel, table.remove(aLog) or ""));
 	if nodeCopy then
 		DB.setValue(nodeCopy, "hc_casts", "number", math.max(DB.getValue(nodeCopy, "hc_casts", 0) - 1, 0));
 	end
@@ -597,7 +697,7 @@ function undoFromWindow(sPath, nRank)
 	local sCopy = DB.getPath(nodeCopy);
 	local aLog = splitLines(DB.getValue(nodeLevel, "hc_castlog", ""));
 	for i = #aLog, 1, -1 do
-		if aLog[i] == sCopy then
+		if localPath(nodeLevel, aLog[i]) == sCopy then
 			table.remove(aLog, i);
 			break;
 		end
@@ -652,6 +752,10 @@ local function checkTarget(nodeSpell, nRank, sVerb)
 	local nBase = math.max(DB.getValue(nodeSpell, "level", 1), 1);
 	if nRank < nBase or nRank > 10 then
 		return nil, "rank must be between " .. nBase .. " and 10 for " .. sName .. ".";
+	end
+	if nRank > highestHeightenRank(nodeClass) then
+		return nil, "the 10th-rank slot of " .. DB.getValue(nodeClass, "label", "this class")
+			.. " is only for the 10th-rank spells that come with it, not for heightened signature spells.";
 	end
 	if nRank == slotRankOf(nodeSpell) then
 		return nil, sName .. " is already in the rank-" .. nRank .. " list; " .. sVerb .. " it there.";
@@ -711,6 +815,7 @@ local function castSpell(nodeSpell, nRank)
 			.. nRank .. " " .. sName .. ").";
 	end
 	local nCast = DB.getValue(nodeCopy, "cast", 0);
+	refreshCopy(nodeSpell, nodeCopy);
 	if nCast >= DB.getValue(nodeCopy, "prepared", 0) then
 		return false, sCopyName .. " is already used up.";
 	end
@@ -848,6 +953,11 @@ function toggleSignature(nodeSpell, nValue)
 	if not Session.IsHost and not DB.isOwner(nodeSpell) then
 		return;
 	end
+	-- Clicked by hand: from now on the player's own choice, not Arcane Evolution's pick (which would
+	-- take the tick back and isn't counted toward the limit).
+	if DB.getValue(nodeSpell, "ae_signature", 0) == 1 then
+		DB.setValue(nodeSpell, "ae_signature", "number", 0);
+	end
 	DB.setValue(nodeSpell, "hc_signature", "number", nValue);
 	if nValue == 1 and not checkSignatureLimit(nodeSpell) then
 		DB.setValue(nodeSpell, "hc_signature", "number", 0);
@@ -860,12 +970,17 @@ end
 -- writing these number fields, the first one set (> 0) wins:
 --   levels.levelN.hc_signaturelimit  on the class: limit for rank N only;
 --   hc_signaturelimit                on the class: limit for every rank.
+-- An animist's apparition spells are all signature spells: no limit.
+local NO_LIMIT = 99;
 function getSignatureLimit(nodeClass, nRank)
 	local n = DB.getValue(nodeClass, "levels.level" .. nRank .. ".hc_signaturelimit", 0);
 	if n <= 0 then
 		n = DB.getValue(nodeClass, "hc_signaturelimit", 0);
 	end
-	return (n > 0) and n or 1;
+	if n > 0 then
+		return n;
+	end
+	return string.find(string.lower(DB.getValue(nodeClass, "label", "")), "apparition", 1, true) and NO_LIMIT or 1;
 end
 
 -- For automations: nRank nil sets the class-wide limit; n 0 removes the override.
@@ -964,6 +1079,36 @@ local function classSignatureNames(nodeClass)
 		end
 	end
 	return aNames;
+end
+
+-- Classes and ranks with more ticks than allowed, for the window (dragging a ticked spell to another
+-- rank copies its tick without a click). Returns a text or nil. sClassPath nil: every class.
+function getOverLimitText(sCharPath, sClassPath)
+	local aOut = {};
+	for _, nodeClass in pairs(DB.getChildList(DB.findNode(sCharPath or ""), "spellset")) do
+		if ((sClassPath or "") == "" or DB.getPath(nodeClass) == sClassPath)
+				and DB.getValue(nodeClass, "castertype", "") == "spontaneous" and isHeightenClass(nodeClass) and isEnabled(nodeClass) then
+			local sLabel = DB.getValue(nodeClass, "label", "");
+			local nTotal = getArchetypeSignatureTotal(nodeClass);
+			if nTotal then
+				local n = #classSignatureNames(nodeClass);
+				if n > nTotal then
+					table.insert(aOut, sLabel .. " (" .. n .. " of " .. nTotal .. ")");
+				end
+			else
+				for nRank = 1, 10 do
+					local n, nLimit = #signatureNames(nodeClass, nRank), getSignatureLimit(nodeClass, nRank);
+					if n > nLimit then
+						table.insert(aOut, sLabel .. " rank " .. nRank .. " (" .. n .. " of " .. nLimit .. ")");
+					end
+				end
+			end
+		end
+	end
+	if #aOut == 0 then
+		return nil;
+	end
+	return "More signature spells ticked than allowed: " .. table.concat(aOut, ", ") .. ". Untick one, or see /hc siglimit if a feat allows more.";
 end
 
 -- Called when a signature box gets ticked. Returns true, or false and a message if the rank
@@ -1226,6 +1371,7 @@ function getPreviewCopy(sPath, nRank)
 	local sSource = DB.getPath(node);
 	local nodeCopy = findCopy(nodeClass, nRank, sSource, "levels");
 	if nodeCopy and DB.getValue(nodeCopy, "prepared", 0) > 0 then
+		refreshCopy(node, nodeCopy);
 		return DB.getPath(nodeCopy), "Prepared " .. DB.getValue(nodeCopy, "prepared", 0) .. "x, cast " .. DB.getValue(nodeCopy, "cast", 0)
 			.. "x. Press Cast to use a prepared one; rolling here spends nothing.";
 	end
@@ -1363,6 +1509,7 @@ local HELP = {
 	"/hc on | off  switch Heightened Cast on or off for your character (other characters are never changed); off hides its buttons, boxes and markers, stops counting and changing anything, and keeps your ticks and copies for /hc on",
 	"/hc <rank> <spell> [@class]  cast <spell> at <rank> and open the window to roll it: spontaneous classes spend a rank-N slot (^N in the rank header; Undo cast in the window gives it back); prepared classes cast a copy prepared there",
 	"/hc prepare <rank> <spell> [@class]  prepared classes: put a '<spell> (Rank N)' copy into that rank and prepare it",
+	"/hc cleanup  before you stop using it: remove every heightened copy and counter from your character and switch Heightened Cast off (signature ticks stay)",
 	"/hc list  heightened casts (per rank) and prepared heightened copies on your character",
 	"/hc signatures  one-time conversion: tick every spontaneous spell whose name has the old (S) prefix and remove the prefix from the name",
 	"/hc siglimit [<rank> <n> | all <n>] [@class]  show or set how many signature spells a rank may have (default 1; a feat may allow more)",
@@ -1558,6 +1705,10 @@ local function cmdSigLimit(sArgs)
 	local sLabel = DB.getValue(nodeClass, "label", "");
 	local sRank, sN = string.match(sMain, "^(%w+)%s+(%d+)$");
 	if sRank and string.lower(sRank) == "total" then
+		if not getArchetypeSignatureTotal(nodeClass) then
+			say(sLabel .. " is not an archetype class, so it has no total; set the limit per rank: /hc siglimit <rank 1-10 | all> <n> @" .. sLabel);
+			return;
+		end
 		DB.setValue(nodeClass, "hc_signaturetotal", "number", tonumber(sN) or 0);
 		sRank = nil;
 		sMain = "";
@@ -1585,10 +1736,39 @@ local function cmdSigLimit(sArgs)
 	local aOut = {};
 	for nRank = 1, 10 do
 		if availableSlots(nodeClass, nRank) > 0 then
-			table.insert(aOut, "rank " .. nRank .. ": " .. #signatureNames(nodeClass, nRank) .. "/" .. getSignatureLimit(nodeClass, nRank));
+			table.insert(aOut, "rank " .. nRank .. ": " .. #signatureNames(nodeClass, nRank) .. "/"
+				.. ((getSignatureLimit(nodeClass, nRank) >= NO_LIMIT) and "any" or getSignatureLimit(nodeClass, nRank)));
 		end
 	end
 	say("signature spells of " .. sLabel .. " (ticked/limit): " .. table.concat(aOut, ", ") .. ".");
+end
+
+-- Removes copies, counters and hidden lists, also while switched off, and switches the character off
+-- (else the next open window would make a new hidden copy). Signature ticks stay. Returns a message.
+function cleanup(nodeChar)
+	if not nodeChar then
+		return "no character.";
+	end
+	if not Session.IsHost and not DB.isOwner(nodeChar) then
+		return "that is not your character.";
+	end
+	local w = Interface.findWindow and Interface.findWindow("heightened_cast", "");
+	if w and w.getCharacter and w.getCharacter() == DB.getPath(nodeChar) then
+		w.close();
+	end
+	DB.setValue(nodeChar, "hc_enabled", "number", 0);
+	cleanupLegacy(nodeChar);
+	local n = removeCopies(nodeChar, "all") or 0;
+	resetHeightenedCasts(nodeChar);
+	for _, nodeClass in pairs(DB.getChildList(nodeChar, "spellset")) do
+		local nodeHidden = DB.getChild(nodeClass, HIDDEN);
+		if nodeHidden then
+			DB.deleteNode(nodeHidden);
+		end
+		SpellManager.updateSpellClassCounts(nodeClass);
+	end
+	return "cleaned up " .. DB.getValue(nodeChar, "name", "?") .. ": " .. n .. " heightened copies and all heightened cast counters removed,"
+		.. " Heightened Cast switched off. Signature ticks stay for a later /hc on.";
 end
 
 function onSlashCommand(_, sParams)
@@ -1606,6 +1786,9 @@ function onSlashCommand(_, sParams)
 		end
 	elseif sCmd == "prepare" or sCmd == "prep" then
 		cmdPrepare(trim(sRest));
+	elseif sCmd == "cleanup" and trim(sRest) == "" then
+		local nodeChar, sErr = getCharacter("");
+		say(nodeChar and cleanup(nodeChar) or sErr);
 	elseif sCmd == "list" then
 		cmdList();
 	elseif sCmd == "signatures" or sCmd == "signature" then
@@ -1719,7 +1902,7 @@ function onInit()
 		end
 	end
 
-	Comm.registerSlashHandler(SLASH, onSlashCommand, "[on | off | <rank> <spell> | prepare <rank> <spell> | list | signatures | siglimit | help]");
+	Comm.registerSlashHandler(SLASH, onSlashCommand, "[on | off | <rank> <spell> | prepare <rank> <spell> | list | signatures | siglimit | cleanup | help]");
 end
 
 function onClose()

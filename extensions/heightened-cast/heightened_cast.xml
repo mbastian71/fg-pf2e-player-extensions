@@ -89,6 +89,7 @@
 					local _sWatch = nil;
 					local _nLast = 0;
 					local _bMenu = false;
+					local _bReady = false;
 					function onInit()
 						_sWatch = HeightenedCast.enabledPath(window.getDatabaseNode());
 						if _sWatch then
@@ -96,6 +97,7 @@
 							DB.addHandler(_sWatch, "onUpdate", setup);
 						end
 						setup();
+						_bReady = true;
 					end
 					function setup()
 						local node = window.getDatabaseNode();
@@ -115,6 +117,11 @@
 						elseif not bOn then
 							removeCastHandlers();
 							setVisible(false);
+						end
+						-- Switched on or off with the sheet open: today's heightened casts count or don't, so
+						-- the ruleset must redraw the slots (it ignores this while the sheet is still loading).
+						if _bReady and node and DB.getValue(node, "hc_cast", 0) > 0 and (Session.IsHost or DB.isOwner(node)) then
+							window.onSpellCounterUpdate();
 						end
 					end
 					function removeCastHandlers()
@@ -430,6 +437,12 @@
 			function setCharacter(sCharPath, sClassPath)
 				_sChar = sCharPath;
 				_sClass = sClassPath;
+				-- A spell selected for another character or class must not stay behind the Cast button.
+				local sBase = sClassPath or sCharPath;
+				if _sSpell and sBase and string.sub(_sSpell, 1, #sBase + 1) ~= sBase .. "." then
+					showSpell(nil);
+					setStatus("");
+				end
 				local sTitle = Interface.getString("hc_title");
 				local nodeClass = sClassPath and DB.findNode(sClassPath);
 				if nodeClass then
@@ -437,6 +450,10 @@
 				end
 				title.setValue(sTitle);
 				refreshList();
+				local sOver = HeightenedCast.getOverLimitText(_sChar, _sClass);
+				if sOver then
+					setStatus(sOver);
+				end
 			end
 
 			function getCharacter()

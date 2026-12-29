@@ -43,7 +43,9 @@ local function say(s)
 	ChatManager.SystemMessage("Bloodline: " .. s);
 end
 
--- Lower case, without leading marks ("*", "~", "(B)", "(S)") and a trailing "(Rank N)".
+-- Lower case, without leading marks ("*", "~", "(B)", "(S)") and trailing brackets: "(Rank N)", "(S)", or
+-- a remark of the module ("Dragon Form (...)"). "(AE)" stays: that copy is temporary and doesn't
+-- replace the gift.
 local function normName(s)
 	s = string.lower(trim(s));
 	local nPrev = -1;
@@ -52,7 +54,10 @@ local function normName(s)
 		s = string.gsub(s, "^[%s%*~]+", "");
 		s = string.gsub(s, "^%b()%s*", "");
 	end
-	s = string.gsub(s, "%s*%(rank %d+%)$", "");
+	local n = 1;
+	while n > 0 and not string.find(s, "%(ae%)$") do
+		s, n = string.gsub(s, "%s*%b()$", "");
+	end
 	return trim(s);
 end
 
@@ -180,7 +185,15 @@ function importBloodline(nodeChar)
 		DB.setValue(nodeData, "autoadd", "number", 1);
 	end
 	local nodeList = DB.createChild(nodeData, "entries");
+	-- A spell added before stays marked as added: one the player deleted doesn't come back.
+	local tAdded = {};
+	local function rowKey(sKind, nRank, sTier, sName)
+		return sKind .. "|" .. nRank .. "|" .. (sTier or "") .. "|" .. normName(sName);
+	end
 	for _, v in pairs(DB.getChildList(nodeList)) do
+		if DB.getValue(v, "added", 0) == 1 then
+			tAdded[rowKey(DB.getValue(v, "kind", ""), DB.getValue(v, "rank", 0), DB.getValue(v, "tier", ""), DB.getValue(v, "name", ""))] = true;
+		end
 		DB.deleteNode(v);
 	end
 	local nOrder, nFound = 0, 0;
@@ -193,7 +206,7 @@ function importBloodline(nodeChar)
 		DB.setValue(nodeRow, "name", "string", sName and titleCase(sName) or "");
 		DB.setValue(nodeRow, "order", "number", nOrder);
 		DB.setValue(nodeRow, "edited", "number", 0);
-		DB.setValue(nodeRow, "added", "number", 0);
+		DB.setValue(nodeRow, "added", "number", (sName and tAdded[rowKey(sKind, nRank, sTier, sName)]) and 1 or 0);
 		if sName then
 			nFound = nFound + 1;
 		end
@@ -247,7 +260,8 @@ function setEnabled(nodeChar, bOn)
 		end
 		DB.setValue(nodeChar, "sb_enabled", "number", 1);
 		refreshNames(DB.getPath(nodeChar));
-		return "Sorcerer Bloodline is on for " .. sName .. ": Bloodline button in the sorcerer spell class header, bloodline spells in dark red.";
+		return "Sorcerer Bloodline is on for " .. sName .. ": Bloodline button in the sorcerer spell class header, bloodline spells in dark red."
+			.. missingText(nodeChar, nodeData);
 	end
 	DB.setValue(nodeChar, "sb_enabled", "number", 0);
 	refreshNames(DB.getPath(nodeChar));
@@ -341,16 +355,39 @@ local function availability(nodeChar, nodeData, nodeRow)
 	return true, "";
 end
 
--- Whether a spell of that name is in the class's lists.
-local function onSheet(nodeClass, sNorm)
+-- Whether a row's spell is in the class's lists. A gift of rank N must be in the rank-N list: the same
+-- spell learned at another rank doesn't replace it, nor does a heightened copy (hc_copy).
+local function onSheet(nodeClass, nodeRow)
+	local sNorm = normName(DB.getValue(nodeRow, "name", ""));
+	local nRank = (DB.getValue(nodeRow, "kind", "") == "spell") and DB.getValue(nodeRow, "rank", 0) or nil;
 	for _, nodeLevel in pairs(DB.getChildList(nodeClass, "levels")) do
-		for _, v in pairs(DB.getChildList(nodeLevel, "spells")) do
-			if normName(DB.getValue(v, "name", "")) == sNorm then
-				return true;
+		if not nRank or DB.getName(nodeLevel) == "level" .. nRank then
+			for _, v in pairs(DB.getChildList(nodeLevel, "spells")) do
+				if DB.getValue(v, "hc_copy", 0) ~= 1 and normName(DB.getValue(v, "name", "")) == sNorm then
+					return true;
+				end
 			end
 		end
 	end
 	return false;
+end
+
+-- For /sb on: the available bloodline spells that aren't on the sheet and were never added.
+function missingText(nodeChar, nodeData)
+	local aMissing = {};
+	for _, nodeRow in pairs(DB.getChildList(nodeData, "entries")) do
+		local sName = trim(DB.getValue(nodeRow, "name", ""));
+		local sClass = DB.getValue(nodeData, (DB.getValue(nodeRow, "kind", "") == "focus") and "focusclass" or "spellclass", "");
+		local nodeClass = findClass(nodeChar, sClass);
+		if sName ~= "" and nodeClass and DB.getValue(nodeRow, "added", 0) == 0 and not onSheet(nodeClass, nodeRow)
+				and (availability(nodeChar, nodeData, nodeRow)) then
+			table.insert(aMissing, sName);
+		end
+	end
+	if #aMissing == 0 then
+		return "";
+	end
+	return " Not on the sheet yet: " .. table.concat(aMissing, ", ") .. "; /sb (the window) or /sb sync adds them.";
 end
 
 local function rankLabel(nodeRow)
@@ -427,7 +464,7 @@ function getRowInfo(nodeRow)
 	if bAvail then
 		if sNorm == "" then
 			sStatus = "empty";
-		elseif nodeClass and onSheet(nodeClass, sNorm) then
+		elseif nodeClass and onSheet(nodeClass, nodeRow) then
 			sStatus = "on sheet";
 		elseif DB.getValue(nodeRow, "addfail", 0) == 1 then
 			sStatus = "not found in the loaded modules; add it by hand";
@@ -671,13 +708,29 @@ end
 -- Sort order of a rank's spell list (spell_level "spells"): bloodline spells first, then the
 -- others; alphabetical within each group, ignoring case and leading marks. FG's onSortCompare is reversed
 -- compared to table.sort: true means w1 goes after w2.
--- Characters without bloodline data (everyone who isn't using this extension) get nil: FG then
--- uses the list's own sort (the ruleset's sortby name), exactly as without the extension.
+-- Characters that don't use this extension (and NPCs) get a plain compare of the names, like the
+-- ruleset's own "sortby name". Not nil: what FG does then isn't documented, and the ruleset's
+-- comments suggest order by node name, which would unsort everybody's lists.
+local function plainCompare(n1, n2)
+	if not n1 or not n2 then
+		return nil;
+	end
+	local r1, r2 = DB.getValue(n1, "name", ""), DB.getValue(n2, "name", "");
+	local s1, s2 = string.lower(r1), string.lower(r2);
+	if s1 ~= s2 then
+		return s1 > s2;
+	end
+	if r1 ~= r2 then
+		return r1 > r2;
+	end
+	return DB.getName(n1) > DB.getName(n2);
+end
+
 function sortCompare(w1, w2)
 	local n1, n2 = w1.getDatabaseNode(), w2.getDatabaseNode();
 	local nodeChar = n1 and charAbove(n1);
 	if not nodeChar or not isEnabled(nodeChar) then
-		return nil;
+		return plainCompare(n1, n2);
 	end
 	local b1, b2 = isBloodlineSpell(n1), isBloodlineSpell(n2);
 	if b1 ~= b2 then
@@ -708,7 +761,8 @@ end
 -- /sb sync. sb_bloodline.autoadd = 0 turns the automatic part off.
 
 local function automationFor(nodeData, nodeRow)
-	local sName = trim(DB.getValue(nodeRow, "name", ""));
+	-- Without the module's remark in brackets: the ruleset would write it into the new entry's name.
+	local sName = trim((string.gsub(DB.getValue(nodeRow, "name", ""), "%s*%b()%s*$", "")));
 	if sName == "" or string.find(sName, "[%[%]|]") then
 		return nil;
 	end
@@ -725,30 +779,31 @@ local bSyncing = false;
 -- the names not found (spell record missing in the loaded modules).
 -- bFromTrigger: called by a level-up / feat trigger. Then the cantrip, the rank-1 spell and the
 -- initial bloodline spell are left out: the ruleset's own bloodline automation adds those when
--- the bloodline is chosen, and both adding them would make duplicates.
-local function grantedByRuleset(nodeRow)
+-- the bloodline is chosen, and both adding them would make duplicates. With the Sorcerer Dedication
+-- the initial spell comes later, with the Basic Bloodline Spell feat: that one is added here.
+local function grantedByRuleset(nodeChar, nodeRow)
 	local sKind = DB.getValue(nodeRow, "kind", "");
 	return sKind == "cantrip" or (sKind == "spell" and DB.getValue(nodeRow, "rank", 0) == 1)
-		or (sKind == "focus" and DB.getValue(nodeRow, "tier", "") == "initial");
+		or (sKind == "focus" and DB.getValue(nodeRow, "tier", "") == "initial" and isSorcerer(nodeChar));
 end
 
 local function syncRows(nodeChar, nodeData, bFromTrigger, aAdded, aFailed)
 	for _, nodeRow in ipairs(DB.getChildList(nodeData, "entries")) do
 		if DB.getValue(nodeRow, "added", 0) == 0 and DB.getValue(nodeRow, "addfail", 0) == 0
-				and not (bFromTrigger and grantedByRuleset(nodeRow)) then
+				and not (bFromTrigger and grantedByRuleset(nodeChar, nodeRow)) then
 			local sName = trim(DB.getValue(nodeRow, "name", ""));
 			local bAvail = availability(nodeChar, nodeData, nodeRow);
 			if sName ~= "" and bAvail then
 				local sClass = (DB.getValue(nodeRow, "kind", "") == "focus") and DB.getValue(nodeData, "focusclass", "") or DB.getValue(nodeData, "spellclass", "");
 				local nodeClass = findClass(nodeChar, sClass);
-				if nodeClass and onSheet(nodeClass, normName(sName)) then
+				if nodeClass and onSheet(nodeClass, nodeRow) then
 					DB.setValue(nodeRow, "added", "number", 1);
 				elseif nodeClass then
 					local sAuto = automationFor(nodeData, nodeRow);
 					if sAuto then
 						DB.setValue(nodeRow, "automation", "string", sAuto);
 						local sResult = AutomationManager.processAutomation(nodeChar, nodeRow, "bloodline");
-						if sResult == "yes" and onSheet(nodeClass, normName(sName)) then
+						if sResult == "yes" and onSheet(nodeClass, nodeRow) then
 							DB.setValue(nodeRow, "added", "number", 1);
 							table.insert(aAdded, sName .. " (" .. rankLabel(nodeRow) .. ", " .. sClass .. ")");
 						else

@@ -73,7 +73,7 @@ EOF
 failed=()
 for n in "${names[@]}"; do
   src="extensions/$n"
-  [ -f "$src/extension.xml" ] || { echo "skip $n: no extension.xml" >&2; continue; }
+  [ -f "$src/extension.xml" ] || { echo "no such extension: $n (--install goes before the names)" >&2; failed+=("$n"); continue; }
   rm -f "dist/$n.ext"
   if ! check_extension "$src"; then
     echo "not built: $n" >&2

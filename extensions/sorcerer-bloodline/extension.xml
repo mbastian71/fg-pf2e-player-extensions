@@ -3,7 +3,7 @@
 <root version="3.0" release="21.0">
 	<properties>
 		<name>PF2e: Sorcerer Bloodline</name>
-		<version>0.1.1</version>
+		<version>0.2.0</version>
 		<author>mbastian71</author>
 		<description>Reads the spells a sorcerer's bloodline grants (cantrip, ranks 1-9, initial/advanced/greater bloodline spells) from the bloodline's description and lists them in a window (/sb, or the button in the sorcerer spell class header); spells the character can't have yet are greyed out, and names can be edited. Bloodline spells are shown in dark red on the Actions tab. Works with Heightened Cast. Per character: /sb on | off. /sb help</description>
 		<ruleset>
@@ -11,7 +11,7 @@
 		</ruleset>
 	</properties>
 
-	<announcement text="PF2e: Sorcerer Bloodline v0.1.1 - off by default; /sb on (or /sb) switches it on for your character, /sb help" font="emotefont" />
+	<announcement text="PF2e: Sorcerer Bloodline v0.2.0 - off by default; /sb on (or /sb) switches it on for your character, /sb help" font="emotefont" />
 
 	<base>
 		<includefile source="sorcerer_bloodline.xml" />

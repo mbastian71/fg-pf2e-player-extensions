@@ -10,7 +10,7 @@
 	<string name="ae_col_rank">Rank</string>
 	<string name="ae_col_name">Spell</string>
 	<string name="ae_col_sources">From</string>
-	<string name="ae_sources_tooltip">Other arcane spell classes (e.g. a wizard spellbook) and Halcyon spells count directly. That is a remnant of pre-Remaster Arcane Evolution, which had one spellbook for everything arcane (Halcyon Speaker spells included); the Remaster feat only names the repertoire and spells learned for it. Halcyon spells can be taken up to your highest Halcyon Speaker rank.</string>
+	<string name="ae_sources_tooltip">House rule, off by default: with /ae others on, other arcane spell classes (e.g. a wizard spellbook) and Halcyon spells count too. That is a remnant of pre-Remaster Arcane Evolution, which had one spellbook for everything arcane (Halcyon Speaker spells included); the Remaster feat only names the repertoire and spells learned for it. Halcyon spells can be taken up to your highest Halcyon Speaker rank.</string>
 	<string name="ae_col_status">Status</string>
 	<string name="ae_col_at">At</string>
 	<string name="ae_button_pick">Pick</string>
@@ -28,18 +28,24 @@
 				<script>
 					-- Follows the character's on/off field live (no reopening the sheet needed).
 					local _sWatch = nil;
+					local _sTarget = nil;
 					function onInit()
 						update();
 						_sWatch = ArcaneEvolution.enabledPath(window.getDatabaseNode());
 						if _sWatch then
 							DB.addHandler(_sWatch, "onAdd", update);
 							DB.addHandler(_sWatch, "onUpdate", update);
+							_sTarget = ArcaneEvolution.targetPath(window.getDatabaseNode());
+							DB.addHandler(_sTarget, "onAdd", update);
+							DB.addHandler(_sTarget, "onUpdate", update);
 						end
 					end
 					function onClose()
 						if _sWatch then
 							DB.removeHandler(_sWatch, "onAdd", update);
 							DB.removeHandler(_sWatch, "onUpdate", update);
+							DB.removeHandler(_sTarget, "onAdd", update);
+							DB.removeHandler(_sTarget, "onUpdate", update);
 						end
 					end
 					function update()

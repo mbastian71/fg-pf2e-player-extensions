@@ -128,6 +128,9 @@ function setEnabled(nodeChar, bOn)
 		local tPick = clearPick(nodeChar);
 		if tPick then
 			sTaken = " Today's pick (" .. tPick.sName .. ") was taken back.";
+			if tPick.nFreed > 0 then
+				sTaken = sTaken .. " " .. tPick.nFreed .. " slot(s) already cast with it today now show as free again.";
+			end
 		end
 		DB.setValue(nodeChar, "ae_enabled", "number", 0);
 	else
@@ -488,6 +491,25 @@ function getHeader(sCharPath)
 	return s;
 end
 
+-- The entry the pick added or marked, found by its mark in the character's own lists: dragging it to
+-- another rank or importing the character changes its database path. Returns nil if it is gone.
+local function findPickEntry(nodeChar, sMode)
+	local sMark = (sMode == "signature") and "ae_signature" or "ae_added";
+	local nodeFound = nil;
+	for _, nodeClass in pairs(DB.getChildList(nodeChar, "spellset")) do
+		forEachEntry(nodeClass, function(nodeSpell)
+			if DB.getValue(nodeSpell, sMark, 0) == 1 then
+				nodeFound = nodeFound or nodeSpell;
+			end
+		end);
+	end
+	return nodeFound;
+end
+
+local function needsHC()
+	return hasHeightenedCast() and "" or " (casting it at higher ranks needs the Heightened Cast extension)";
+end
+
 function getPickText(sCharPath)
 	local nodeChar = DB.findNode(sCharPath or "");
 	local tPick = nodeChar and readPick(nodeChar);
@@ -495,10 +517,16 @@ function getPickText(sCharPath)
 		local sLast = nodeChar and DB.getValue(nodeChar, "ae_last", "") or "";
 		return "No spell chosen." .. (sLast ~= "" and ("  (Last: " .. sLast .. ", taken back.)") or "");
 	end
-	if tPick.sMode == "signature" then
-		return "Current pick: " .. tPick.sName .. " is a signature spell (stays until you pick another).";
+	local nodeEntry = findPickEntry(nodeChar, tPick.sMode);
+	if not nodeEntry then
+		return "Current pick: " .. tPick.sName .. ((tPick.sMode == "signature") and ", but its signature mark was changed by hand." or ", but the spell was deleted from the sheet.")
+			.. " Pick it again or choose another.";
 	end
-	return "Current pick: " .. tPick.sName .. " is in the repertoire at rank " .. tPick.nRank .. " (stays until you pick another).";
+	if tPick.sMode == "signature" then
+		return "Current pick: " .. tPick.sName .. " is a signature spell" .. needsHC() .. " (stays until you pick another).";
+	end
+	local nRank = DB.getValue(nodeEntry, "...level", tPick.nRank);
+	return "Current pick: " .. tPick.sName .. " is in the repertoire at rank " .. nRank .. " (stays until you pick another).";
 end
 
 --
@@ -517,6 +545,15 @@ local function ensureRankList(nodeClass, nRank)
 	return DB.createChild(nodeLevel, "spells");
 end
 
+-- The slots cast with an added copy become free when the copy goes; say so.
+local function freedText(tPick)
+	local n = tPick and tPick.nFreed or 0;
+	if n <= 0 then
+		return "";
+	end
+	return " Note: " .. n .. ((n == 1) and " slot" or " slots") .. " already cast with " .. tPick.sName .. " today now show as free again; mark them used by hand.";
+end
+
 -- Takes back the current pick: deletes the added copy, removes the signature mark. Keeps the name
 -- in ae_last. Returns the old pick or nil.
 function clearPick(nodeChar)
@@ -524,19 +561,28 @@ function clearPick(nodeChar)
 	if not tPick then
 		return nil;
 	end
-	local nodeEntry = DB.findNode(tPick.sEntry);
-	if nodeEntry then
-		if tPick.sMode == "add" then
-			if DB.getValue(nodeEntry, "ae_added", 0) == 1 then
-				DB.deleteNode(nodeEntry);
-			end
-		elseif tPick.sMode == "signature" then
-			if DB.getValue(nodeEntry, "ae_signature", 0) == 1 then
-				DB.setValue(nodeEntry, "ae_signature", "number", 0);
-				if tPick.bSetHC then
-					DB.setValue(nodeEntry, "hc_signature", "number", 0);
+	-- By mark, not by the stored path (see findPickEntry). ae_sethc: this extension set Heightened
+	-- Cast's tick; tPick.bSetHC is the same from version 0.2.0 and older.
+	tPick.nFreed = 0;
+	for _, nodeClass in pairs(DB.getChildList(nodeChar, "spellset")) do
+		local bChanged = false;
+		forEachEntry(nodeClass, function(nodeSpell)
+			if DB.getValue(nodeSpell, "ae_added", 0) == 1 then
+				tPick.nFreed = tPick.nFreed + DB.getValue(nodeSpell, "cast", 0);
+				DB.deleteNode(nodeSpell);
+				bChanged = true;
+			elseif DB.getValue(nodeSpell, "ae_signature", 0) == 1 then
+				DB.setValue(nodeSpell, "ae_signature", "number", 0);
+				if tPick.bSetHC or DB.getValue(nodeSpell, "ae_sethc", 0) == 1 then
+					DB.setValue(nodeSpell, "hc_signature", "number", 0);
 				end
 			end
+			if DB.getValue(nodeSpell, "ae_sethc", 0) == 1 then
+				DB.setValue(nodeSpell, "ae_sethc", "number", 0);
+			end
+		end);
+		if bChanged and SpellManager and SpellManager.updateSpellClassCounts then
+			SpellManager.updateSpellClassCounts(nodeClass);
 		end
 	end
 	DB.setValue(nodeChar, "ae_last", "string", tPick.sName);
@@ -617,9 +663,15 @@ function pick(nodeChar, sKey, nRank)
 		if not nodeSource then
 			return r.sName .. ": the spell record is not loaded (is its module open?)." .. (tPick and (" " .. tPick.sName .. " stays your pick.") or "");
 		end
+		-- A book link to a sheet entry can point to another spell later (the entry was deleted).
+		if normName(DB.getValue(nodeSource, "name", "")) ~= r.sKey then
+			return r.sName .. ": its link now leads to " .. trim(DB.getValue(nodeSource, "name", "?"))
+				.. ". Remove it from the book and drop the spell record again.";
+		end
 	end
+	local sFreed = "";
 	if tPick then
-		clearPick(nodeChar);
+		sFreed = freedText(clearPick(nodeChar));
 	end
 	local nodePick = DB.createChild(nodeChar, "ae_pick");
 	if r.sMode == "signature" then
@@ -628,6 +680,7 @@ function pick(nodeChar, sKey, nRank)
 		DB.setValue(nodeEntry, "ae_signature", "number", 1);
 		if bSetHC then
 			DB.setValue(nodeEntry, "hc_signature", "number", 1);
+			DB.setValue(nodeEntry, "ae_sethc", "number", 1);
 		end
 		DB.setValue(nodePick, "entry", "string", r.sEntryPath);
 		DB.setValue(nodePick, "sethc", "number", bSetHC and 1 or 0);
@@ -645,10 +698,10 @@ function pick(nodeChar, sKey, nRank)
 	DB.setValue(nodePick, "mode", "string", r.sMode);
 	refreshWindow(nodeChar);
 	if r.sMode == "signature" then
-		return r.sName .. " is a signature spell until you pick another spell.";
+		return r.sName .. " is a signature spell until you pick another spell" .. needsHC() .. "." .. sFreed;
 	end
 	return r.sName .. " is in " .. DB.getValue(nodeTarget, "label", "?") .. " at rank " .. nUse
-		.. " until you pick another spell.";
+		.. " until you pick another spell." .. sFreed;
 end
 
 --
@@ -668,6 +721,12 @@ function addToBook(nodeChar, sClass, sRecord)
 		return "drop a spell (a spell record, or a spell from a sheet).";
 	end
 	local sName = trim(DB.getValue(nodeSpell, "name", ""));
+	-- Temporary entries: this extension's own copy and Heightened Cast's.
+	for _, sMark in ipairs({ "ae_added", "hc_copy", "hc_marker" }) do
+		if DB.getValue(nodeSpell, sMark, 0) == 1 then
+			return sName .. " is a temporary copy; drop the spell record instead.";
+		end
+	end
 	if sName == "" or (sClass ~= "spelldesc" and not DB.getChild(nodeSpell, "traditions")) then
 		return "drop a spell (a spell record, or a spell from a sheet).";
 	end
@@ -795,7 +854,13 @@ function clearFromWindow(sCharPath)
 	end
 	local tPick = clearPick(nodeChar);
 	refreshWindow(nodeChar);
-	say(tPick and ("pick (" .. tPick.sName .. ") taken back.") or "no spell picked.");
+	say(tPick and ("pick (" .. tPick.sName .. ") taken back." .. freedText(tPick)) or "no spell picked.");
+end
+
+-- Path of the character's chosen repertoire (/ae target), for the header button.
+function targetPath(nodeAny)
+	local nodeChar = charAbove(nodeAny);
+	return nodeChar and (DB.getPath(nodeChar) .. ".ae_target") or nil;
 end
 
 function removeFromWindow(sCharPath, sName)

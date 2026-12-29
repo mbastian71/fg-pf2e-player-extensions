@@ -76,7 +76,9 @@
 					end
 					function onNameChanged()
 						SorcererBloodline.colorName(window.name, window.getDatabaseNode());
-						SorcererBloodline.resortList(window.name);
+						if SorcererBloodline.isEnabled(window.getDatabaseNode()) then
+							SorcererBloodline.resortList(window.name);
+						end
 					end
 				</script>
 			</genericcontrol>

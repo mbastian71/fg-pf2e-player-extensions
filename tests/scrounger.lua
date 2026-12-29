@@ -217,5 +217,13 @@ check(nodeChar.sc_enabled == 0, "host: /sc off finds the character with the feat
 
 check(enabledPath(nodeChar) == "charsheet.id-00001.sc_enabled" and enabledPath(nil) == nil, "enabledPath for the live button");
 
+-- Runes in the text, feat names, whose character, intro
+local tStaff = { name = "Staff of Tests", level = 5, traits = "Magical", type = "Held Items", subtype = "", itemtype = "", usage = "held in 1 hand", desc = "This +1 striking staff hums.", craft = "" };
+check(classify(tStaff, 8) == "check", "text with runes: check");
+tStaff.desc = "You gain a +1 item bonus to Stealth."; check(classify(tStaff, 8) == "ok", "an ordinary bonus: ok");
+check(hasMagicalScrounger({ featlist = { { name = "Magical  Scrounger (Archetype)" } } }), "feat name with a double space and a suffix");
+Session.IsHost = false; check(string.find(getIntro(), "GM Core", 1, true) ~= nil, "player: note on GM-only modules");
+Session.IsHost = true; check(string.find(getIntro(), "GM Core", 1, true) == nil and string.find(getIntro(), "permanent", 1, true) ~= nil, "GM: only the note on permanent items");
+
 print(nFail == 0 and "ALL OK" or (nFail .. " FAILED"));
 os.exit(nFail == 0 and 0 or 1);

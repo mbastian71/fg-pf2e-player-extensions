@@ -3,7 +3,7 @@
 <root version="3.0" release="21.0">
 	<properties>
 		<name>PF2e: Scrounger</name>
-		<version>0.1.1</version>
+		<version>0.2.0</version>
 		<author>mbastian71</author>
 		<description>Cobble Together window for the Magical Scrounger feat: lists the items of the loaded modules that are common, magical, at most half your level, held / wielded / worn, and not a consumable, rune or item with runes, with a full-text search over name, traits, usage, craft requirements and description. Sack button on the Inventory tab (with the feat), or /sc [words]; /sc off hides it for your character.</description>
 		<ruleset>
@@ -11,7 +11,7 @@
 		</ruleset>
 	</properties>
 
-	<announcement text="PF2e: Scrounger v0.1.1 - off by default; /sc on (or /sc [words]) switches it on for your character, /sc help" font="emotefont" />
+	<announcement text="PF2e: Scrounger v0.2.0 - off by default; /sc on (or /sc [words]) switches it on for your character, /sc help" font="emotefont" />
 
 	<base>
 		<includefile source="scrounger.xml" />

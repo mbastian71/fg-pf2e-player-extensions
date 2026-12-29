@@ -164,7 +164,7 @@ DB.setValue(aRows[11], "kind", "string", "focus"); DB.setValue(aRows[11], "name"
 -- Characters without bloodline data: nil, so FG uses the ruleset's own sort
 local O = "charsheet.id-00009.spellset.id-00001.levels.level1.spells.";
 set(O .. "id-00001.name", "(S) Heal"); set(O .. "id-00002.name", "Bless");
-check(sortCompare(win(O .. "id-00001"), win(O .. "id-00002")) == nil, "other character: sortCompare nil (ruleset order)");
+check(sortCompare(win(O .. "id-00001"), win(O .. "id-00002")) ~= nil, "other character: plain name order, never nil");
 
 -- /sb strip removes (B) from bloodline spells only
 set(S .. ".levels.level2.spells.id-00002.name", "(B) Not Bloodline");
@@ -275,7 +275,7 @@ fSlash("sb", "off");
 check(DB.getValue(DB.findNode(C), "sb_enabled", 1) == 0 and string.find(last(), "is off for Alice", 1, true) ~= nil and string.find(last(), "reopen") == nil, "/sb off (live, no reopen hint): " .. last());
 check(not isEnabled(DB.findNode(C)) and not showButton(DB.findNode(S)) and not showButton(DB.findNode(F)), "off: no button");
 check(c3.color == nil and not isBloodlineSpell(DB.findNode(WK)) and not isBloodlineSpellPath(WK), "off: dark red removed from open names, no bloodline spells (also for Heightened Cast)");
-check(sortCompare(win(L1 .. "id-00002"), win(L1 .. "id-00003")) == nil, "off: sortCompare nil (ruleset order)");
+check(sortCompare(win(L1 .. "id-00002"), win(L1 .. "id-00003")) ~= nil, "off: plain name order, never nil");
 check(bClosed, "off: open Bloodline window closed");
 check(#DB.getChildList(C .. ".sb_bloodline.entries") == 13 and DB.getValue(C .. ".sb_bloodline.name", "") == "Test", "off: bloodline data kept");
 set(S .. ".availablelevel7", 2); DB.setValue(row(8), "added", "number", 0); DB.setValue(row(8), "addfail", "number", 0);
@@ -344,6 +344,38 @@ DB.deleteNode(DB.findNode(C .. ".sb_enabled"));
 check(DB.findNode(C .. ".sb_bloodline") ~= nil and not isEnabled(DB.findNode(C)), "sb_bloodline without sb_enabled: off");
 
 check(enabledPath(DB.findNode(C)) == C .. ".sb_enabled" and enabledPath(nil) == nil, "enabledPath for live sheet controls");
+
+-- Remarks in brackets, gifts at another rank, deleted spells, the dedication's feat
+local V = "charsheet.id-00066"; local VS = V .. ".spellset.id-00001"; local VF = V .. ".spellset.id-00002";
+set(V .. ".name", "Eve"); set(V .. ".level", 13); set(V .. ".classes.id-00001.name", "Sorcerer");
+set(VS .. ".label", "Sorcerer"); set(VF .. ".label", "Bloodline");
+for r = 1, 7 do set(VS .. ".availablelevel" .. r, 3); set(VS .. ".levels.level" .. r .. ".level", r); newChild(DB.findNode(VS .. ".levels.level" .. r), "spells") end
+set(V .. ".specialabilitylist.id-00001.name", "Test (Bloodline)"); set(V .. ".specialabilitylist.id-00001.subcategory", "Bloodline");
+set(V .. ".specialabilitylist.id-00001.text", "<p><b>Sorcerous Gifts</b> 3rd: zip; 6th: wyrm shape (wyrm must match your patron)</p>");
+set(VS .. ".levels.level6.spells.id-00001.name", "Wyrm Shape");
+set(VS .. ".levels.level5.spells.id-00001.name", "Zip");
+local tAuto = {};
+AutomationManager = { processAutomation = function(nodeChar, nodeRow)
+	local s = DB.getValue(nodeRow, "automation", ""); table.insert(tAuto, s);
+	local sName, nRank = string.match(s, "add ([^|]+)|[^|]+|(%d+)");
+	set(VS .. ".levels.level" .. nRank .. ".spells.id-77.name", sName); return "yes" end };
+local sOn = setEnabled(DB.findNode(V), true);
+check(string.find(sOn, "Not on the sheet yet: Zip;", 1, true) ~= nil, "/sb on names what is missing: " .. sOn);
+syncAndReport(DB.findNode(V), true);
+check(#tAuto == 1 and string.find(tAuto[1], "add Zip|Sorcerer|3", 1, true) ~= nil, "Zip known at rank 5: the rank-3 gift is added; no second Wyrm Shape");
+check(isBloodlineSpell(DB.findNode(VS .. ".levels.level6.spells.id-00001")), "name without the remark is recognised");
+DB.deleteNode(DB.findNode(VS .. ".levels.level6.spells.id-00001"));
+DB.deleteNode(DB.findNode(VS .. ".levels.level3.spells.id-77"));
+tAuto = {}; importBloodline(DB.findNode(V)); syncAndReport(DB.findNode(V), true);
+check(#tAuto == 0, "read again: deleted spells don't come back");
+for _, v in pairs(DB.getChildList(V .. ".sb_bloodline.entries")) do DB.setValue(v, "added", "number", 0) end
+syncAndReport(DB.findNode(V), true);
+local bWyrm = false; for _, s in ipairs(tAuto) do if string.find(s, "add Wyrm Shape|", 1, true) then bWyrm = true end end
+check(bWyrm, "added without the remark in the name");
+set(VS .. ".levels.level3.spells.id-90.name", "Moth (AE)");
+set(VS .. ".levels.level3.spells.id-91.name", "alarm"); set(VS .. ".levels.level3.spells.id-92.name", "Bless");
+setEnabled(DB.findNode(V), false);
+check(sortCompare(win(VS .. ".levels.level3.spells.id-92"), win(VS .. ".levels.level3.spells.id-91")) == true, "off: alarm before Bless");
 
 print(nFail == 0 and "ALL OK" or (nFail .. " FAILED"));
 os.exit(nFail == 0 and 0 or 1);

@@ -90,6 +90,14 @@ function hasRunes(rec)
 	return false;
 end
 
+-- Staves, robes and other items whose text gives them runes ("functions as a +1 striking staff"). Only a
+-- hint: some of them just create such a weapon, so these are listed as "check".
+function mentionsRunes(rec)
+	local sDesc = string.lower(rec.desc or "");
+	return string.find(sDesc, "%+%d+%s+striking") ~= nil or string.find(sDesc, "%+%d+%s+resilient") ~= nil
+		or string.find(sDesc, "%+%d+%s+weapon") ~= nil;
+end
+
 -- "ok", "check" or "no", and the reason for the last two.
 local function usageStatus(rec)
 	local u = string.lower(trim(rec.usage));
@@ -151,6 +159,9 @@ function classify(rec, nMax)
 	end
 	if tTraits["cursed"] or string.find(kindText(rec), "cursed", 1, true) then
 		return "check", "cursed";
+	end
+	if mentionsRunes(rec) then
+		return "check", "text mentions runes";
 	end
 	return "ok";
 end
@@ -309,9 +320,11 @@ end
 -- Character
 --
 
+-- Extra spaces and a remark in brackets after the name don't matter.
 local function hasFeat(nodeChar, sFeat)
 	for _, v in pairs(DB.getChildList(nodeChar, "featlist")) do
-		if string.lower(trim(DB.getValue(v, "name", ""))) == sFeat then
+		local sName = string.gsub(string.lower(DB.getValue(v, "name", "")), "%s+", " ");
+		if trim((string.gsub(sName, "%s*%b()%s*$", ""))) == sFeat then
 			return true;
 		end
 	end
@@ -359,6 +372,17 @@ end
 
 function getMaxLevel(nodeChar)
 	return math.floor((DB.getValue(nodeChar, "level", 0) or 0) / 2);
+end
+
+-- Text of the detail box until an item is clicked: the feat's limits in short. A player's machine can't
+-- read modules whose data is for the GM only.
+function getIntro()
+	local s = "Cobble Together: you need the item's formula, 10 minutes and a Crafting check, once per day. The item is temporary (1d4 hours).\n"
+		.. "Dragging an item to the inventory adds an ordinary, permanent item: delete it yourself when it falls apart.";
+	if not Session.IsHost then
+		s = s .. "\nItems from GM-only modules such as GM Core may be missing in this list; ask the GM to open it with /sc.";
+	end
+	return s;
 end
 
 -- Header line of the window.
@@ -451,7 +475,7 @@ local function getCharacter(bAll)
 		local rActor = ActorManager.resolveActor(nodeCT);
 		local nodeActive = rActor and ActorManager.isPC(rActor) and ActorManager.getCreatureNode(rActor) or nil;
 		-- A combat tracker entry can outlive its character (deleted and imported again): skip it then.
-		if nodeActive and DB.findNode(DB.getPath(nodeActive)) then
+		if nodeActive and DB.findNode(DB.getPath(nodeActive)) and hasMagicalScrounger(nodeActive) then
 			return nodeActive;
 		end
 	end
@@ -486,6 +510,10 @@ function onSlashCommand(_, sParams)
 	end
 	local nodeChar = getCharacter(true);
 	if nodeChar and isDisabled(nodeChar) then
+		if not hasMagicalScrounger(nodeChar) then
+			say("Scrounger needs the Magical Scrounger feat, which " .. DB.getValue(nodeChar, "name", "?") .. " doesn't have.");
+			return;
+		end
 		-- Opening the window on one's own character with the feat switches it on (like /hc, /ae),
 		-- unless it was switched off explicitly (sc_enabled = 0).
 		if DB.getValue(nodeChar, "sc_enabled", -1) == -1 and hasMagicalScrounger(nodeChar) and canEdit(nodeChar) then
@@ -498,6 +526,15 @@ function onSlashCommand(_, sParams)
 	openWindow(nodeChar, sParams);
 end
 
+-- Modules opened or closed: read the items again next time.
+local function clearCache()
+	_tCache = nil;
+end
+
 function onInit()
+	if Module and Module.addEventHandler then
+		Module.addEventHandler("onModuleLoad", clearCache);
+		Module.addEventHandler("onModuleUnload", clearCache);
+	end
 	Comm.registerSlashHandler(SLASH, onSlashCommand, "[search words | off | on | rescan | help]");
 end
