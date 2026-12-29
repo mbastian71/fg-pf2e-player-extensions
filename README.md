@@ -17,11 +17,10 @@ all commands.
 
 ## Install (GM)
 
-1. Build the `.ext` files with `./build.sh` (macOS, Linux or WSL; needs Python 3 and `zip`). They end up in `dist/`.
-2. Copy them to the `extensions` folder of your Fantasy Grounds data folder (Launcher › Settings › *Data Folder*).
+1. Download the `.ext` files you want from the
+   [latest release](https://github.com/mbastian71/fg-pf2e-player-extensions/releases/latest). Don't unpack them.
+2. Put them into the `extensions` folder of your Fantasy Grounds data folder (Launcher › Settings › *Data Folder*).
 3. Restart Fantasy Grounds and tick them when you load the campaign. Players get them from the GM automatically.
-
-On Linux, `./build.sh --install` builds and copies them; elsewhere set `FGDATA` to your data folder first.
 
 ## Good to know
 
@@ -37,6 +36,9 @@ On Linux, `./build.sh --install` builds and copies them; elsewhere set `FGDATA` 
 ## For developers
 
 `extensions/<name>/` holds the source, `tests/<name>.lua` its offline tests. `tests/run.sh` runs them all (needs Lua).
+
+`./build.sh` makes the `.ext` files in `dist/` (macOS, Linux or WSL; needs Python 3 and `zip`). `./build.sh --install` also
+copies them to Fantasy Grounds; outside Linux, set `FGDATA` to your data folder first.
 
 ## License
 
