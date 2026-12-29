@@ -1,0 +1,853 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<!-- Heightened Cast: window, sheet button and signature checkbox.
+     Logic in scripts/heightened_cast.lua -->
+<root>
+	<string name="hc_title">Heightened Cast</string>
+	<string name="hc_label_signatures">Spells to heighten: signature spells, and prepared heightened copies (click one)</string>
+	<string name="hc_col_rank">Rank</string>
+	<string name="hc_col_class">Class</string>
+	<string name="hc_col_spell">Spell</string>
+	<string name="hc_label_ready">Ready to roll</string>
+	<string name="hc_ready_none">Choose a spell and a rank; its actions at that rank show here.</string>
+	<string name="hc_no_signatures">No signature spells yet. Tick the signature box on a spell row of a spontaneous class, or type /hc signatures once to turn old (S) name prefixes into ticks (it removes the prefixes).</string>
+	<string name="hc_hint">Or drag any spell from your character sheet here (by its name).</string>
+	<string name="hc_label_spell">Spell</string>
+	<string name="hc_label_caster">Caster</string>
+	<string name="hc_label_rank">Rank</string>
+	<string name="hc_button_cast">Cast</string>
+	<string name="hc_button_prepare">Prepare</string>
+	<string name="hc_button_undo">Undo cast</string>
+	<string name="hc_button_undo_confirm">Confirm undo</string>
+	<string name="hc_button_undo_tooltip">Takes back today's heightened cast of this spell at this rank and frees the slot. Click twice: once to arm, once to confirm.</string>
+	<string name="hc_need_spell">Select or drag a spell first.</string>
+	<string name="hc_no_ranks">No higher rank to cast this at: its class has no slots above the spell's own rank.</string>
+	<string name="hc_button_tooltip">Heightened Cast: cast or prepare a spell of this class at a higher rank</string>
+	<string name="hc_menu_undo">Undo last heightened cast</string>
+	<string name="hc_menu_undo_confirm">Confirm undo</string>
+	<string name="hc_signature_tooltip">Signature spell (can be heightened with Heightened Cast)</string>
+
+	<!-- Name box of ticked signature spells: a cooler grey than the ruleset's fielddark (the
+	     warm light grey every spell name box has), same shape and offsets. -->
+	<framedef name="hc_signature_shade">
+		<bitmap file="graphics/hc_signature_shade.png" />
+		<offset>12,12,12,12</offset>
+	</framedef>
+
+	<!-- Button in each spell class header on the Actions tab (character sheets that switched
+	     Heightened Cast on, /hc on; not point casters).
+	     Inserted before "order" so it sits at the right end of the header row. -->
+	<windowclass name="spell_class" merge="join">
+		<sheetdata>
+			<buttonc_listitem_right name="hc_open" insertbefore="order">
+				<icon normal="button_sizeup" pressed="button_sizeup_down" />
+				<tooltip textres="hc_button_tooltip" />
+				<script>
+					-- Follows the character's on/off field live (no reopening the sheet needed).
+					local _sWatch = nil;
+					function onInit()
+						update();
+						_sWatch = HeightenedCast.enabledPath(window.getDatabaseNode());
+						if _sWatch then
+							DB.addHandler(_sWatch, "onAdd", update);
+							DB.addHandler(_sWatch, "onUpdate", update);
+						end
+					end
+					function onClose()
+						if _sWatch then
+							DB.removeHandler(_sWatch, "onAdd", update);
+							DB.removeHandler(_sWatch, "onUpdate", update);
+						end
+					end
+					function update()
+						setVisible(HeightenedCast.showButton(window.getDatabaseNode()));
+					end
+					function onButtonPress()
+						HeightenedCast.openWindow(window.getDatabaseNode());
+					end
+				</script>
+			</buttonc_listitem_right>
+		</sheetdata>
+	</windowclass>
+
+	<!-- Rank header: "^N" when N heightened casts used slots of this rank (levelN.hc_cast, added to
+	     the rank's totalcast by the updateSpellClassCounts wrapper). Tooltip lists them; the
+	     right-click menu undoes the last one (with a confirm step). Placed left of the header's add button. -->
+	<windowclass name="spell_level" merge="join">
+		<sheetdata>
+			<stringcontrol name="hc_marker">
+				<bounds>-110,2,50,20</bounds>
+				<font>sheetlabel</font>
+				<right />
+				<readonly />
+				<nodrag />
+				<invisible />
+				<script>
+					-- No bound field (that would add hc_cast to every rank of every sheet): a DB
+					-- handler on levelN.hc_cast, only on characters that switched the extension on.
+					-- Follows /hc on|off live through a handler on the character's hc_enabled.
+					local _sPath = nil;
+					local _sWatch = nil;
+					local _nLast = 0;
+					local _bMenu = false;
+					function onInit()
+						_sWatch = HeightenedCast.enabledPath(window.getDatabaseNode());
+						if _sWatch then
+							DB.addHandler(_sWatch, "onAdd", setup);
+							DB.addHandler(_sWatch, "onUpdate", setup);
+						end
+						setup();
+					end
+					function setup()
+						local node = window.getDatabaseNode();
+						local bOn = node ~= nil and HeightenedCast.isEnabled(node);
+						if bOn and not _sPath then
+							_sPath = DB.getPath(node, "hc_cast");
+							_nLast = DB.getValue(node, "hc_cast", 0);
+							DB.addHandler(_sPath, "onAdd", onCastChanged);
+							DB.addHandler(_sPath, "onUpdate", onCastChanged);
+							if not _bMenu then
+								-- FG convention for undoing or deleting: right-click radial menu with a confirm step.
+								registerMenuItem(Interface.getString("hc_menu_undo"), "delete", 4);
+								registerMenuItem(Interface.getString("hc_menu_undo_confirm"), "delete", 4, 3);
+								_bMenu = true;
+							end
+							refresh();
+						elseif not bOn then
+							removeCastHandlers();
+							setVisible(false);
+						end
+					end
+					function removeCastHandlers()
+						if _sPath then
+							DB.removeHandler(_sPath, "onAdd", onCastChanged);
+							DB.removeHandler(_sPath, "onUpdate", onCastChanged);
+							_sPath = nil;
+						end
+					end
+					-- Swallow left clicks, so they don't reach the rank row (a click there folds the list).
+					function onClickDown(button, x, y)
+						return true;
+					end
+					function onClickRelease(button, x, y)
+						return true;
+					end
+					function onClose()
+						removeCastHandlers();
+						if _sWatch then
+							DB.removeHandler(_sWatch, "onAdd", setup);
+							DB.removeHandler(_sWatch, "onUpdate", setup);
+						end
+					end
+					function onCastChanged()
+						local n = DB.getValue(window.getDatabaseNode(), "hc_cast", 0);
+						if n == _nLast then
+							return;
+						end
+						_nLast = n;
+						refresh();
+						window.onSpellCounterUpdate();
+					end
+					function onMenuSelection(selection, subselection)
+						if selection == 4 and subselection == 3 and _sPath then
+							HeightenedCast.undoHeightenedCast(window.getDatabaseNode());
+						end
+					end
+					function refresh()
+						local node = window.getDatabaseNode();
+						local n = node and DB.getValue(node, "hc_cast", 0) or 0;
+						setValue("^" .. n);
+						setVisible(n &gt; 0);
+						if n &gt; 0 then
+							setTooltipText(HeightenedCast.getHeightenedTooltip(node));
+						end
+					end
+					function onHover(bOnControl)
+						local node = window.getDatabaseNode();
+						if bOnControl and node then
+							setTooltipText(HeightenedCast.getHeightenedTooltip(node));
+						end
+					end
+				</script>
+			</stringcontrol>
+		</sheetdata>
+	</windowclass>
+
+	<!-- Spell row header: shades the name box of a ticked signature spell on init (the
+	     checkbox in spell_item updates it when the tick changes). -->
+	<windowclass name="spell_header" merge="join">
+		<sheetdata>
+			<genericcontrol name="hc_shade_hook">
+				<bounds>0,0,1,1</bounds>
+				<invisible />
+				<script>
+					function onInit()
+						HeightenedCast.shadeSignatureName(window.name, window.getDatabaseNode());
+					end
+				</script>
+			</genericcontrol>
+		</sheetdata>
+	</windowclass>
+
+	<!-- Signature checkbox on each spell row (field hc_signature on the entry); ticked rows get
+	     a cooler grey name box (shadeSignatureName). Shown only for
+	     original spells of spontaneous classes on character sheets. Inserted before the detail
+	     button so it sits at the right end of the row. -->
+	<windowclass name="spell_item" merge="join">
+		<sheetdata>
+			<buttonc_listitem_checkbox_right name="hc_signature" insertbefore="activatedetail">
+				<tooltip textres="hc_signature_tooltip" />
+				<script>
+					-- Not a bound field (that would add hc_signature to every spell of every sheet):
+					-- shows the entry's hc_signature, written only when this user clicks. Changes
+					-- from other machines arrive through the DB handler.
+					-- Follows /hc on|off live through a handler on the character's hc_enabled.
+					local _sPath = nil;
+					local _sWatch = nil;
+					function onInit()
+						_sWatch = HeightenedCast.enabledPath(window.getDatabaseNode());
+						if _sWatch then
+							DB.addHandler(_sWatch, "onAdd", onEnabledChanged);
+							DB.addHandler(_sWatch, "onUpdate", onEnabledChanged);
+						end
+						setup();
+					end
+					function setup()
+						local node = window.getDatabaseNode();
+						local bShow = HeightenedCast.canBeSignature(node);
+						setVisible(bShow);
+						if bShow and not _sPath then
+							_sPath = DB.getPath(node, "hc_signature");
+							DB.addHandler(_sPath, "onAdd", onTickChanged);
+							DB.addHandler(_sPath, "onUpdate", onTickChanged);
+						elseif not bShow then
+							removeTickHandlers();
+						end
+						if bShow then
+							setValue(DB.getValue(node, "hc_signature", 0));
+						end
+					end
+					function onEnabledChanged()
+						setup();
+						updateShade();
+					end
+					function removeTickHandlers()
+						if _sPath then
+							DB.removeHandler(_sPath, "onAdd", onTickChanged);
+							DB.removeHandler(_sPath, "onUpdate", onTickChanged);
+							_sPath = nil;
+						end
+					end
+					function onClose()
+						removeTickHandlers();
+						if _sWatch then
+							DB.removeHandler(_sWatch, "onAdd", onEnabledChanged);
+							DB.removeHandler(_sWatch, "onUpdate", onEnabledChanged);
+						end
+					end
+					function onButtonPress()
+						HeightenedCast.toggleSignature(window.getDatabaseNode(), getValue());
+						setValue(DB.getValue(window.getDatabaseNode(), "hc_signature", 0));
+						updateShade();
+					end
+					function onTickChanged()
+						setValue(DB.getValue(window.getDatabaseNode(), "hc_signature", 0));
+						updateShade();
+					end
+					-- The name box sits in the header subwindow (spell_header); it sets its own
+					-- shade on init, this keeps it in step with the tick.
+					function updateShade()
+						local sub = window.header and window.header.subwindow;
+						if sub and sub.name then
+							HeightenedCast.shadeSignatureName(sub.name, window.getDatabaseNode());
+						end
+					end
+				</script>
+			</buttonc_listitem_checkbox_right>
+		</sheetdata>
+	</windowclass>
+
+	<!-- One row of the window list (rank, class, spell): click selects the spell. -->
+	<windowclass name="heightened_cast_row">
+		<margins control="0,0,0,2" />
+		<script>
+			local _sPath = nil;
+			local _nPick = nil;
+			function setData(r)
+				_sPath = r.sPath;
+				_nPick = r.nPick;
+				rank.setValue(tostring(r.nRank));
+				classname.setValue(r.sClass);
+				name.setValue(r.sName);
+				-- Sorcerer Bloodline extension loaded: bloodline spells in dark red, as on the sheet.
+				if SorcererBloodline and SorcererBloodline.isBloodlineSpellPath(r.sPath) then
+					name.setColor("FF8B0000");
+				end
+			end
+			function pick()
+				windowlist.window.showSpell(_sPath, _nPick);
+			end
+		</script>
+		<sheetdata>
+			<stringcontrol name="rank">
+					<anchored width="35" height="20">
+						<top />
+						<left offset="0" />
+					</anchored>
+					<font>sheettext</font>
+					<center />
+					<readonly />
+					<nodrag />
+					<script>
+						function onClickDown(button, x, y)
+							return true;
+						end
+						function onClickRelease(button, x, y)
+							window.pick();
+							return true;
+						end
+					</script>
+				</stringcontrol>
+			<stringcontrol name="classname">
+					<anchored width="110" height="20">
+						<top />
+						<left offset="40" />
+					</anchored>
+					<font>sheettext</font>
+					<readonly />
+					<nodrag />
+					<script>
+						function onClickDown(button, x, y)
+							return true;
+						end
+						function onClickRelease(button, x, y)
+							window.pick();
+							return true;
+						end
+					</script>
+				</stringcontrol>
+			<stringcontrol name="name">
+					<anchored height="20">
+						<top />
+						<left offset="155" />
+						<right offset="-5" />
+					</anchored>
+					<font>sheettext</font>
+					<readonly />
+					<nodrag />
+					<script>
+						function onClickDown(button, x, y)
+							return true;
+						end
+						function onClickRelease(button, x, y)
+							window.pick();
+							return true;
+						end
+					</script>
+				</stringcontrol>
+		</sheetdata>
+	</windowclass>
+
+	<!-- The ready-to-roll copy: bound to the copy node; its action rows are the ruleset's own
+	     spell_action rows (roll, damage, heal, effect buttons work as on the sheet). -->
+	<windowclass name="heightened_cast_actions">
+		<script>
+			function onInit()
+				-- Sorcerer Bloodline extension loaded: the copy's name in dark red for bloodline spells.
+				if SorcererBloodline then
+					SorcererBloodline.colorName(name, getDatabaseNode());
+				end
+			end
+			function onClose()
+				-- Let Sorcerer Bloodline forget the coloured control.
+				if SorcererBloodline and SorcererBloodline.unregisterHook then
+					SorcererBloodline.unregisterHook(name);
+				end
+			end
+		</script>
+		<sheetdata>
+			<stringfield name="name">
+				<anchored height="20">
+					<top />
+					<left offset="0" />
+					<right offset="0" />
+				</anchored>
+				<font>sheetlabel</font>
+				<readonly />
+				<nodrag />
+			</stringfield>
+			<windowlist name="list">
+				<anchored>
+					<top offset="24" />
+					<left offset="0" />
+					<right offset="-20" />
+					<bottom offset="0" />
+				</anchored>
+				<datasource>.actions</datasource>
+				<class>spell_action</class>
+				<sortby><field>order</field></sortby>
+				<script>
+					-- Hide empty attack / save parts of cast rows (HeightenedCast.compactActionRow).
+					function onInit()
+						compact();
+					end
+					function onListChanged()
+						compact();
+					end
+					function compact()
+						for _, w in ipairs(getWindows()) do
+							HeightenedCast.compactActionRow(w);
+						end
+					end
+				</script>
+			</windowlist>
+			<scrollbar_list />
+		</sheetdata>
+	</windowclass>
+
+	<!-- Resizable: the list and the ready-to-roll panel grow with the window (anchored to its
+	     vertical center and bottom). -->
+	<windowclass name="heightened_cast">
+		<frame>utilitybox</frame>
+		<placement>
+			<size width="540" height="780" />
+		</placement>
+		<sizelimits>
+			<minimum width="480" height="640" />
+			<dynamic />
+		</sizelimits>
+		<nodelete />
+		<script>
+			local _sSpell = nil;   -- spell entry selected in the window
+			local _sChar = nil;    -- character whose spells are listed
+			local _sClass = nil;   -- only this spell class (opened from its header button), or nil: all
+			local _bFilling = false; -- showSpell is filling the rank list (updateReady waits)
+
+			function onInit()
+				title.setValue(Interface.getString("hc_title"));
+				showSpell(nil);
+			end
+
+			function setCharacter(sCharPath, sClassPath)
+				_sChar = sCharPath;
+				_sClass = sClassPath;
+				local sTitle = Interface.getString("hc_title");
+				local nodeClass = sClassPath and DB.findNode(sClassPath);
+				if nodeClass then
+					sTitle = sTitle .. ": " .. DB.getValue(nodeClass, "label", "");
+				end
+				title.setValue(sTitle);
+				refreshList();
+			end
+
+			function getCharacter()
+				return _sChar;
+			end
+
+			function refreshList()
+				list.closeAll();
+				local aSpells = HeightenedCast.getSignatureSpells(_sChar, _sClass);
+				for _, r in ipairs(aSpells) do
+					local w = list.createWindowWithClass("heightened_cast_row");
+					if w then
+						w.setData(r);
+					end
+				end
+				local sNone = Interface.getString("hc_no_signatures");
+				local nodeClass = _sClass and DB.findNode(_sClass);
+				if nodeClass then
+					sNone = HeightenedCast.getNoSpellsText(nodeClass) or sNone;
+				end
+				if _sChar and #aSpells == 0 and not _sSpell then
+					setStatus(sNone);
+				elseif status.getValue() == sNone then
+					setStatus("");
+				end
+			end
+
+			function onDrop(x, y, draginfo)
+				local node, sError = HeightenedCast.getDroppedSpell(draginfo);
+				if node then
+					showSpell(DB.getPath(node));
+				else
+					setStatus(sError);
+				end
+				return true;
+			end
+
+			-- nPick: rank to preselect (else the first rank above the spell's list).
+			function showSpell(sPath, nPick)
+				_sSpell = sPath;
+				_bFilling = true;
+				rank.clear();
+				-- clear() keeps the old value; reset it, or getRank() returns the previous spell's rank.
+				rank.setListValue("");
+				local t = sPath and HeightenedCast.getSpellInfo(sPath);
+				if not t then
+					_sSpell = nil;
+					_bFilling = false;
+					spellname.setValue("");
+					caster.setValue("");
+					button_cast.setVisible(false);
+					button_prepare.setVisible(false);
+					showReady(nil);
+					updateUndo();
+					return;
+				end
+				if t.sCharPath ~= _sChar then
+					setCharacter(t.sCharPath);
+				end
+				spellname.setValue(t.sName .. " (rank " .. t.nBase .. ")");
+				caster.setValue(t.sChar .. ", " .. t.sClass .. (t.bSpontaneous and " (spontaneous)" or " (prepared)"));
+				local nSel = nil;
+				for _, n in ipairs(t.aRanks) do
+					rank.add(tostring(n), "Rank " .. n);
+					if n == nPick or (not nPick and not nSel and n > t.nListRank) then
+						nSel = n;
+					end
+				end
+				nSel = nSel or t.aRanks[1];
+				button_cast.setVisible(nSel ~= nil);
+				button_prepare.setVisible(nSel ~= nil and not t.bSpontaneous);
+				setStatus(nSel and "" or Interface.getString("hc_no_ranks"));
+				if nSel then
+					rank.setListValue(tostring(nSel));
+				end
+				_bFilling = false;
+				updateReady();
+			end
+
+			function getRank()
+				return tonumber(rank.getValue()) or 0;
+			end
+
+			-- Shows the selected spell at the selected rank (a preview until Cast), with a line
+			-- saying whether a slot was spent.
+			function updateReady()
+				if _bFilling then
+					return;
+				end
+				local sCopyPath, sState = nil, nil;
+				if _sSpell and getRank() &lt;= 0 then
+					-- No rank to pick: say why in the red line too (the status line alone was missed in FG).
+					sState = Interface.getString("hc_no_ranks");
+				elseif _sSpell then
+					sCopyPath, sState = HeightenedCast.getPreviewCopy(_sSpell, getRank());
+				end
+				showReady(sCopyPath, sState);
+				updateUndo();
+			end
+
+			-- Undo button: shown while the selected spell has a heightened cast at this rank today.
+			-- First click arms it ("Confirm undo"), the second undoes; any other change disarms it.
+			local _bArmed = false;
+			function updateUndo()
+				_bArmed = false;
+				button_undo.setStateText(0, Interface.getString("hc_button_undo"));
+				button_undo.setVisible(_sSpell ~= nil and HeightenedCast.getWindowCastCount(_sSpell, getRank()) > 0);
+			end
+
+			function doUndo()
+				if not _sSpell then
+					return;
+				end
+				if not _bArmed then
+					_bArmed = true;
+					button_undo.setStateText(0, Interface.getString("hc_button_undo_confirm"));
+					return;
+				end
+				local _, sMsg = HeightenedCast.undoFromWindow(_sSpell, getRank());
+				setStatus(sMsg);
+				refreshList();
+				updateReady();
+			end
+
+			function showReady(sCopyPath, sState)
+				ready_state.setValue(sState or "");
+				if sCopyPath then
+					ready.setValue("heightened_cast_actions", sCopyPath);
+					ready.setVisible(true);
+					ready_none.setVisible(false);
+				else
+					ready.setVisible(false);
+					ready_none.setVisible(true);
+				end
+			end
+
+			function setStatus(s)
+				status.setValue(s or "");
+			end
+
+			-- fAction: HeightenedCast.castFromWindow or HeightenedCast.prepareFromWindow.
+			function doAction(fAction)
+				if not _sSpell then
+					setStatus(Interface.getString("hc_need_spell"));
+					return;
+				end
+				local bOk, sMsg = fAction(_sSpell, getRank());
+				setStatus(sMsg);
+				if bOk then
+					refreshList();
+				end
+				updateReady();
+			end
+		</script>
+		<sheetdata>
+			<windowtitlebar_utilitybox name="title" />
+			<windowmenubar_utilitybox name="menubar" />
+
+			<!-- Spells to heighten: top part, grows with the window -->
+			<label name="label_signatures">
+				<anchored height="20">
+					<top offset="60" />
+					<left offset="42" />
+					<right offset="-42" />
+				</anchored>
+				<static textres="hc_label_signatures" />
+			</label>
+			<!-- Text sits on light group boxes: the utilitybox background is near-black green and
+			     the sheet fonts are black. -->
+			<genericcontrol name="box_list">
+				<anchored>
+					<top offset="62" />
+					<left offset="30" />
+					<right offset="-30" />
+					<bottom anchor="center" offset="-132" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+			</genericcontrol>
+			<label name="col_rank">
+				<anchored width="35" height="18">
+					<top offset="84" />
+					<left offset="42" />
+				</anchored>
+				<static textres="hc_col_rank" />
+				<center />
+			</label>
+			<label name="col_class">
+				<anchored width="110" height="18">
+					<top offset="84" />
+					<left offset="82" />
+				</anchored>
+				<static textres="hc_col_class" />
+			</label>
+			<label name="col_spell">
+				<anchored height="18">
+					<top offset="84" />
+					<left offset="197" />
+					<right offset="-62" />
+				</anchored>
+				<static textres="hc_col_spell" />
+			</label>
+			<windowlist name="list">
+				<anchored>
+					<top offset="104" />
+					<left offset="42" />
+					<right offset="-62" />
+					<bottom anchor="center" offset="-137" />
+				</anchored>
+				<class>heightened_cast_row</class>
+			</windowlist>
+			<scrollbar_list />
+
+			<!-- Selected or dropped spell, rank, buttons: just above the center -->
+			<genericcontrol name="box_spell">
+				<anchored height="110">
+					<top anchor="center" offset="-115" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+				<script>
+					function onDrop(x, y, draginfo)
+						return window.onDrop(x, y, draginfo);
+					end
+				</script>
+			</genericcontrol>
+			<label name="label_hint">
+				<anchored height="20">
+					<top anchor="center" offset="-112" />
+					<left offset="42" />
+					<right offset="-42" />
+				</anchored>
+				<static textres="hc_hint" />
+				<center />
+			</label>
+			<label name="label_spell">
+				<anchored width="60" height="20">
+					<top anchor="center" offset="-88" />
+					<left offset="42" />
+				</anchored>
+				<static textres="hc_label_spell" />
+			</label>
+			<stringcontrol name="spellname">
+				<anchored height="20">
+					<top anchor="center" offset="-88" />
+					<left offset="105" />
+					<right offset="-42" />
+				</anchored>
+				<font>sheettext</font>
+				<readonly />
+				<nodrag />
+				<script>
+					function onDrop(x, y, draginfo)
+						return window.onDrop(x, y, draginfo);
+					end
+				</script>
+			</stringcontrol>
+			<label name="label_caster">
+				<anchored width="60" height="20">
+					<top anchor="center" offset="-64" />
+					<left offset="42" />
+				</anchored>
+				<static textres="hc_label_caster" />
+			</label>
+			<stringcontrol name="caster">
+				<anchored height="20">
+					<top anchor="center" offset="-64" />
+					<left offset="105" />
+					<right offset="-42" />
+				</anchored>
+				<font>sheettext</font>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<label name="label_rank">
+				<anchored width="60" height="20">
+					<top anchor="center" offset="-36" />
+					<left offset="42" />
+				</anchored>
+				<static textres="hc_label_rank" />
+			</label>
+			<comboboxc name="rank">
+				<anchored width="80" height="20">
+					<top anchor="center" offset="-36" />
+					<left offset="105" />
+				</anchored>
+				<listdirection>down</listdirection>
+				<listmaxsize>6</listmaxsize>
+				<unsorted />
+				<script>
+					function onSelect(sValue)
+						window.updateReady();
+					end
+				</script>
+			</comboboxc>
+			<button_text name="button_cast">
+				<anchored width="100">
+					<top anchor="center" offset="-36" />
+					<left offset="200" />
+				</anchored>
+				<state textres="hc_button_cast" />
+				<script>
+					function onButtonPress()
+						window.doAction(HeightenedCast.castFromWindow);
+					end
+				</script>
+			</button_text>
+			<!-- Spontaneous classes only use Cast, so Undo takes Prepare's place (shown only after a cast). -->
+			<button_text name="button_undo">
+				<anchored width="100">
+					<top anchor="center" offset="-36" />
+					<left offset="310" />
+				</anchored>
+				<state textres="hc_button_undo" />
+				<tooltip textres="hc_button_undo_tooltip" />
+				<invisible />
+				<script>
+					function onButtonPress()
+						window.doUndo();
+					end
+				</script>
+			</button_text>
+			<button_text name="button_prepare">
+				<anchored width="100">
+					<top anchor="center" offset="-36" />
+					<left offset="310" />
+				</anchored>
+				<state textres="hc_button_prepare" />
+				<script>
+					function onButtonPress()
+						window.doAction(HeightenedCast.prepareFromWindow);
+					end
+				</script>
+			</button_text>
+
+			<genericcontrol name="box_status">
+				<anchored height="30">
+					<top anchor="center" offset="22" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+			</genericcontrol>
+			<stringcontrol name="status">
+				<anchored height="48">
+					<top anchor="center" offset="14" />
+					<left offset="42" />
+					<right offset="-42" />
+				</anchored>
+				<font>sheetlabel</font>
+				<multilinespacing>16</multilinespacing>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+
+			<!-- Ready to roll: bottom part, grows with the window -->
+			<label name="label_ready">
+				<anchored height="20">
+					<top anchor="center" offset="80" />
+					<left offset="42" />
+					<right offset="-42" />
+				</anchored>
+				<static textres="hc_label_ready" />
+			</label>
+			<stringcontrol name="ready_state">
+				<anchored height="20">
+					<top anchor="center" offset="100" />
+					<left offset="42" />
+					<right offset="-42" />
+				</anchored>
+				<font>sheetlabel</font>
+				<color>A00000</color>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<genericcontrol name="box_ready">
+				<anchored>
+					<top anchor="center" offset="86" />
+					<left offset="30" />
+					<right offset="-30" />
+					<bottom offset="-30" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+			</genericcontrol>
+			<stringcontrol name="ready_none">
+				<anchored height="40">
+					<top anchor="center" offset="124" />
+					<left offset="42" />
+					<right offset="-42" />
+				</anchored>
+				<font>sheetlabel</font>
+				<multilinespacing>16</multilinespacing>
+				<static textres="hc_ready_none" />
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<subwindow name="ready">
+				<anchored>
+					<top anchor="center" offset="124" />
+					<left offset="42" />
+					<right offset="-42" />
+					<bottom offset="-36" />
+				</anchored>
+				<invisible />
+			</subwindow>
+
+			<resize_utilitybox />
+		</sheetdata>
+	</windowclass>
+</root>

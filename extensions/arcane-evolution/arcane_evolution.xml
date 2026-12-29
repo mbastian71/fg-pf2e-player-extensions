@@ -1,0 +1,417 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<!-- Arcane Evolution: daily spell window and the button in the repertoire's header.
+     Logic in scripts/arcane_evolution.lua -->
+<root>
+	<string name="ae_title">Arcane Evolution</string>
+	<string name="ae_button_tooltip">Arcane Evolution: choose your spell</string>
+	<string name="ae_hint">Pick one spell; it stays across overnight rests until you pick another. In the repertoire: it becomes a signature spell. Not in it: it joins the repertoire at the rank you set, as "Name (AE)". Drop spell records here to add them to your Arcane Evolution book.</string>
+	<string name="ae_label_search">Search</string>
+	<string name="ae_label_all">Show all</string>
+	<string name="ae_col_rank">Rank</string>
+	<string name="ae_col_name">Spell</string>
+	<string name="ae_col_sources">From</string>
+	<string name="ae_sources_tooltip">Other arcane spell classes (e.g. a wizard spellbook) and Halcyon spells count directly. That is a remnant of pre-Remaster Arcane Evolution, which had one spellbook for everything arcane (Halcyon Speaker spells included); the Remaster feat only names the repertoire and spells learned for it. Halcyon spells can be taken up to your highest Halcyon Speaker rank.</string>
+	<string name="ae_col_status">Status</string>
+	<string name="ae_col_at">At</string>
+	<string name="ae_button_pick">Pick</string>
+	<string name="ae_button_clear">Take back</string>
+	<string name="ae_button_unlearn">x</string>
+	<string name="ae_unlearn_tooltip">Remove from the Arcane Evolution book</string>
+
+	<!-- Button in the spell class header; only on the target repertoire of characters that switched
+	     the extension on. Inserted before "order", like Heightened Cast's and Sorcerer Bloodline's. -->
+	<windowclass name="spell_class" merge="join">
+		<sheetdata>
+			<buttonc_listitem_right name="ae_open" insertbefore="order">
+				<icon normal="char_activities_spellbook" pressed="char_activities_spellbook" />
+				<tooltip textres="ae_button_tooltip" />
+				<script>
+					-- Follows the character's on/off field live (no reopening the sheet needed).
+					local _sWatch = nil;
+					function onInit()
+						update();
+						_sWatch = ArcaneEvolution.enabledPath(window.getDatabaseNode());
+						if _sWatch then
+							DB.addHandler(_sWatch, "onAdd", update);
+							DB.addHandler(_sWatch, "onUpdate", update);
+						end
+					end
+					function onClose()
+						if _sWatch then
+							DB.removeHandler(_sWatch, "onAdd", update);
+							DB.removeHandler(_sWatch, "onUpdate", update);
+						end
+					end
+					function update()
+						setVisible(ArcaneEvolution.showButton(window.getDatabaseNode()));
+					end
+					function onButtonPress()
+						ArcaneEvolution.openWindow(window.getDatabaseNode());
+					end
+				</script>
+			</buttonc_listitem_right>
+		</sheetdata>
+	</windowclass>
+
+	<!-- One pool row (no database node; filled by setData). -->
+	<windowclass name="arcane_evolution_row">
+		<margins control="0,0,0,2" />
+		<script>
+			local _r = nil;
+			function setData(r)
+				_r = r;
+				rank.setValue(r.nBase == 0 and "C" or tostring(r.nBase or ""));
+				name.setValue(r.sName);
+				sources.setValue(r.sSources or "");
+				status.setValue(r.sStatus or "");
+				local bAdd = (r.sMode == "add") and #r.aRanks > 1;
+				at.setVisible(bAdd);
+				if bAdd then
+					at.setValue(r.aRanks[1]);
+				end
+				pick.setVisible(r.sMode ~= nil);
+				unlearn.setVisible(r.bBook == true);
+				local sColor = nil;
+				if r.bPicked then
+					sColor = "FF1A5E1A";
+				elseif not r.sMode then
+					sColor = "FF808080";
+				elseif r.bCheck then
+					sColor = "FFB05000";
+				end
+				if sColor then
+					rank.setColor(sColor);
+					name.setColor(sColor);
+					sources.setColor(sColor);
+					status.setColor(sColor);
+				end
+			end
+			-- Snap a typed rank to the next rank with slots.
+			function chosenRank()
+				if not _r or _r.sMode ~= "add" then
+					return nil;
+				end
+				local n = at.getValue();
+				for _, v in ipairs(_r.aRanks) do
+					if v &gt;= n then
+						return v;
+					end
+				end
+				return _r.aRanks[#_r.aRanks];
+			end
+			function doPick()
+				if _r then
+					windowlist.window.doPick(_r.sKey, chosenRank());
+				end
+			end
+			function doUnlearn()
+				if _r then
+					windowlist.window.doUnlearn(_r.sName);
+				end
+			end
+		</script>
+		<sheetdata>
+			<stringcontrol name="rank">
+				<anchored width="30" height="20">
+					<top />
+					<left />
+				</anchored>
+				<font>sheettext</font>
+				<center />
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<stringcontrol name="name">
+				<anchored width="200" height="20">
+					<top />
+					<left offset="34" />
+				</anchored>
+				<font>sheettext</font>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<stringcontrol name="sources">
+				<anchored width="190" height="20">
+					<top />
+					<left offset="238" />
+				</anchored>
+				<font>sheetlabel</font>
+				<tooltip textres="ae_sources_tooltip" />
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<button_text name="unlearn">
+				<anchored width="20" height="20">
+					<top />
+					<right offset="-2" />
+				</anchored>
+				<state textres="ae_button_unlearn" />
+				<tooltip textres="ae_unlearn_tooltip" />
+				<invisible />
+				<script>
+					function onButtonPress()
+						window.doUnlearn();
+					end
+				</script>
+			</button_text>
+			<button_text name="pick">
+				<anchored width="50" height="20">
+					<top />
+					<right offset="-26" />
+				</anchored>
+				<state textres="ae_button_pick" />
+				<script>
+					function onButtonPress()
+						window.doPick();
+					end
+				</script>
+			</button_text>
+			<numbercontrol name="at">
+				<anchored width="30" height="20">
+					<top />
+					<right offset="-84" />
+				</anchored>
+				<font>sheetnumber</font>
+				<frame name="fielddark" offset="7,5,7,5" />
+				<min>0</min>
+				<max>10</max>
+				<invisible />
+			</numbercontrol>
+			<stringcontrol name="status">
+				<anchored height="20">
+					<top />
+					<left offset="432" />
+					<right offset="-122" />
+				</anchored>
+				<font>sheetlabel</font>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+		</sheetdata>
+	</windowclass>
+
+	<!-- The window: not bound to the database; setCharacter(path) fills it. -->
+	<windowclass name="arcane_evolution">
+		<frame>utilitybox</frame>
+		<placement>
+			<size width="820" height="640" />
+		</placement>
+		<sizelimits>
+			<minimum width="720" height="420" />
+			<dynamic />
+		</sizelimits>
+		<nodelete />
+		<script>
+			local _sChar = "";
+			function onInit()
+				title.setValue(Interface.getString("ae_title"));
+			end
+			function setCharacter(sPath)
+				_sChar = sPath or "";
+				refresh();
+			end
+			function getCharacter()
+				return _sChar;
+			end
+			function refresh()
+				header.setValue(ArcaneEvolution.getHeader(_sChar));
+				today.setValue(ArcaneEvolution.getPickText(_sChar));
+				list.closeAll();
+				local aRows = ArcaneEvolution.getRows(_sChar, search.getValue(), show_all.getValue() == 1);
+				for _, r in ipairs(aRows) do
+					local w = list.createWindow();
+					w.setData(r);
+				end
+				count.setValue(#aRows .. " spells");
+			end
+			function doPick(sKey, nRank)
+				ArcaneEvolution.pickFromWindow(_sChar, sKey, nRank);
+				refresh();
+			end
+			function doClear()
+				ArcaneEvolution.clearFromWindow(_sChar);
+				refresh();
+			end
+			function doUnlearn(sName)
+				ArcaneEvolution.removeFromWindow(_sChar, sName);
+				refresh();
+			end
+			function onDrop(x, y, draginfo)
+				return ArcaneEvolution.onDropOnWindow(_sChar, draginfo);
+			end
+		</script>
+		<sheetdata>
+			<windowtitlebar_utilitybox name="title" />
+			<windowmenubar_utilitybox name="menubar" />
+
+			<!-- Text sits on light group boxes (the utilitybox background is dark). -->
+			<genericcontrol name="box_head">
+				<anchored height="120">
+					<top offset="64" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+			</genericcontrol>
+			<stringcontrol name="header">
+				<anchored height="20">
+					<top offset="58" />
+					<left offset="38" />
+					<right offset="-38" />
+				</anchored>
+				<font>sheetlabel</font>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<stringcontrol name="hint">
+				<anchored height="50">
+					<top offset="78" />
+					<left offset="38" />
+					<right offset="-38" />
+				</anchored>
+				<font>sheettext</font>
+				<multilinespacing>16</multilinespacing>
+				<static textres="ae_hint" />
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<stringcontrol name="today">
+				<anchored height="20">
+					<top offset="128" />
+					<left offset="38" />
+					<right offset="-150" />
+				</anchored>
+				<font>sheettext</font>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<button_text name="button_clear">
+				<anchored width="90" height="20">
+					<top offset="128" />
+					<right offset="-40" />
+				</anchored>
+				<state textres="ae_button_clear" />
+				<script>
+					function onButtonPress()
+						window.doClear();
+					end
+				</script>
+			</button_text>
+			<label name="label_search">
+				<anchored width="50">
+					<top offset="154" />
+					<left offset="38" />
+				</anchored>
+				<static textres="ae_label_search" />
+			</label>
+			<stringcontrol name="search">
+				<anchored height="20">
+					<top offset="154" />
+					<left offset="94" />
+					<right offset="-200" />
+				</anchored>
+				<font>sheettext</font>
+				<frame name="fielddark" offset="7,5,7,5" />
+				<nodrag />
+				<script>
+					function onValueChanged()
+						window.refresh();
+					end
+				</script>
+			</stringcontrol>
+			<buttonc_checkbox name="show_all">
+				<anchored width="20" height="20">
+					<top offset="154" />
+					<right offset="-130" />
+				</anchored>
+				<script>
+					function onValueChanged()
+						window.refresh();
+					end
+				</script>
+			</buttonc_checkbox>
+			<label name="label_all">
+				<anchored width="80">
+					<top offset="154" />
+					<right offset="-40" />
+				</anchored>
+				<static textres="ae_label_all" />
+			</label>
+
+			<genericcontrol name="box_list">
+				<anchored>
+					<top offset="206" />
+					<left offset="20" />
+					<right offset="-20" />
+					<bottom offset="-50" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+			</genericcontrol>
+			<label name="col_rank">
+				<anchored width="30" height="18">
+					<top offset="208" />
+					<left offset="32" />
+				</anchored>
+				<static textres="ae_col_rank" />
+			</label>
+			<label name="col_name">
+				<anchored width="200" height="18">
+					<top offset="208" />
+					<left offset="66" />
+				</anchored>
+				<static textres="ae_col_name" />
+			</label>
+			<label name="col_sources">
+				<anchored width="190" height="18">
+					<top offset="208" />
+					<left offset="270" />
+				</anchored>
+				<static textres="ae_col_sources" />
+				<tooltip textres="ae_sources_tooltip" />
+			</label>
+			<label name="col_status">
+				<anchored width="160" height="18">
+					<top offset="208" />
+					<left offset="464" />
+				</anchored>
+				<static textres="ae_col_status" />
+			</label>
+			<label name="col_at">
+				<anchored width="30" height="18">
+					<top offset="208" />
+					<right offset="-136" />
+				</anchored>
+				<static textres="ae_col_at" />
+			</label>
+			<windowlist name="list">
+				<anchored>
+					<top offset="230" />
+					<left offset="32" />
+					<right offset="-52" />
+					<bottom offset="-56" />
+				</anchored>
+				<class>arcane_evolution_row</class>
+				<script>
+					function onDrop(x, y, draginfo)
+						return window.onDrop(x, y, draginfo);
+					end
+				</script>
+			</windowlist>
+			<scrollbar_list />
+
+			<stringcontrol name="count">
+				<anchored width="200" height="20">
+					<bottom offset="-16" />
+					<left offset="34" />
+				</anchored>
+				<font>sheetlabel</font>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+
+			<resize_utilitybox />
+		</sheetdata>
+	</windowclass>
+</root>

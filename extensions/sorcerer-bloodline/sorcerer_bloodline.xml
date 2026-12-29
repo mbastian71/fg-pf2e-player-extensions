@@ -1,0 +1,398 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<!-- Sorcerer Bloodline: window, spell class header button, dark red bloodline spell names.
+     Logic in scripts/sorcerer_bloodline.lua -->
+<root>
+	<string name="sb_title">Bloodline Spells</string>
+	<string name="sb_button_tooltip">Bloodline: the spells your bloodline grants (edit the list if needed)</string>
+	<string name="sb_col_rank">Rank</string>
+	<string name="sb_col_kind">Type</string>
+	<string name="sb_col_spell">Bloodline spell name</string>
+	<string name="sb_name_tooltip">The name that counts as this bloodline spell: matching spells on the Actions tab are dark red and listed first, and auto-add looks up a spell of this name in the loaded modules. Editing it doesn't change spells already on the sheet. Type a name, or drop a spell here from the spell library or your character sheet.</string>
+	<string name="sb_col_status">Status</string>
+	<string name="sb_hint">Read from the bloodline's description. Greyed out: not yet available (slots or feat). Fix a row by typing a name or dropping a spell on it (library or sheet). On the Actions tab bloodline spells are dark red and listed first.</string>
+	<string name="sb_button_reimport">Read again</string>
+	<string name="sb_button_sync">Add available now</string>
+	<string name="sb_label_autoadd">Add spells automatically when they become available</string>
+	<string name="sb_autoadd_tooltip">At level up and when you take Advanced / Greater Bloodline, the bloodline spells you can now have are added to the sheet by the ruleset's own automation ([SPELL add ...]). A spell you delete later is not added again.</string>
+	<string name="sb_confirm_reimport">Your edits will be replaced by the description's spells. Press "Read again" once more to confirm.</string>
+
+	<!-- Button in the spell class header of the bloodline's spell class and focus class. -->
+	<windowclass name="spell_class" merge="join">
+		<sheetdata>
+			<buttonc_listitem_right name="sb_open" insertbefore="order">
+				<icon normal="button_link_fire" pressed="button_link_fire" />
+				<tooltip textres="sb_button_tooltip" />
+				<script>
+					-- Follows the character's on/off field live (no reopening the sheet needed).
+					local _sWatch = nil;
+					function onInit()
+						update();
+						_sWatch = SorcererBloodline.enabledPath(window.getDatabaseNode());
+						if _sWatch then
+							DB.addHandler(_sWatch, "onAdd", update);
+							DB.addHandler(_sWatch, "onUpdate", update);
+						end
+					end
+					function onClose()
+						if _sWatch then
+							DB.removeHandler(_sWatch, "onAdd", update);
+							DB.removeHandler(_sWatch, "onUpdate", update);
+						end
+					end
+					function update()
+						setVisible(SorcererBloodline.showButton(window.getDatabaseNode()));
+					end
+					function onButtonPress()
+						SorcererBloodline.openWindow(window.getDatabaseNode());
+					end
+				</script>
+			</buttonc_listitem_right>
+		</sheetdata>
+	</windowclass>
+
+	<!-- Spell row header: dark red name for bloodline spells; follows renames. -->
+	<windowclass name="spell_header" merge="join">
+		<sheetdata>
+			<genericcontrol name="sb_color_hook">
+				<bounds>0,0,1,1</bounds>
+				<invisible />
+				<script>
+					local _sNamePath = nil;
+					function onInit()
+						local node = window.getDatabaseNode();
+						if not node or not string.match(DB.getPath(node), "^charsheet%.") then
+							return;
+						end
+						SorcererBloodline.registerHook(window.name, node);
+						SorcererBloodline.colorName(window.name, node);
+						_sNamePath = DB.getPath(node, "name");
+						DB.addHandler(_sNamePath, "onUpdate", onNameChanged);
+					end
+					function onClose()
+						SorcererBloodline.unregisterHook(window.name);
+						if _sNamePath then
+							DB.removeHandler(_sNamePath, "onUpdate", onNameChanged);
+						end
+					end
+					function onNameChanged()
+						SorcererBloodline.colorName(window.name, window.getDatabaseNode());
+						SorcererBloodline.resortList(window.name);
+					end
+				</script>
+			</genericcontrol>
+		</sheetdata>
+	</windowclass>
+
+	<!-- Spell list of each rank: bloodline spells first, each group alphabetical. The ruleset's
+	     list_spellitem template sorts by name and its script (list_spell.lua) has no
+	     onSortCompare; this control script is layered on top of the template script. -->
+	<windowclass name="spell_level" merge="join">
+		<sheetdata>
+			<list_spellitem name="spells">
+				<script>
+					function onSortCompare(w1, w2)
+						return SorcererBloodline.sortCompare(w1, w2);
+					end
+				</script>
+			</list_spellitem>
+		</sheetdata>
+	</windowclass>
+
+	<!-- One row of the bloodline list, bound to sb_bloodline.entries.<id>. -->
+	<windowclass name="sorcerer_bloodline_row">
+		<margins control="0,0,0,2" />
+		<script>
+			function onInit()
+				update();
+			end
+			-- A spell dropped from the library or the character sheet sets this row.
+			function onDrop(x, y, draginfo)
+				local bOk, sMsg = SorcererBloodline.setRowFromDrop(getDatabaseNode(), draginfo);
+				if sMsg and windowlist and windowlist.window and windowlist.window.setStatus then
+					windowlist.window.setStatus(sMsg);
+				end
+				if bOk then
+					update();
+				end
+				return true;
+			end
+			function update()
+				local t = SorcererBloodline.getRowInfo(getDatabaseNode());
+				if not t then
+					return;
+				end
+				rank.setValue(t.sRank);
+				kind.setValue(t.sKind);
+				status.setValue(t.sStatus);
+				local sColor = nil;
+				if not t.bAvailable then
+					sColor = "FF808080";
+				end
+				rank.setColor(sColor);
+				kind.setColor(sColor);
+				name.setColor(sColor);
+				status.setColor(sColor);
+			end
+		</script>
+		<sheetdata>
+			<stringcontrol name="rank">
+				<anchored width="55" height="20">
+					<top />
+					<left offset="0" />
+				</anchored>
+				<font>sheettext</font>
+				<readonly />
+				<nodrag />
+				<script>
+					function onDrop(x, y, draginfo)
+						return window.onDrop(x, y, draginfo);
+					end
+				</script>
+			</stringcontrol>
+			<stringcontrol name="kind">
+				<anchored width="60" height="20">
+					<top />
+					<left offset="58" />
+				</anchored>
+				<font>sheettext</font>
+				<readonly />
+				<nodrag />
+				<script>
+					function onDrop(x, y, draginfo)
+						return window.onDrop(x, y, draginfo);
+					end
+				</script>
+			</stringcontrol>
+			<stringfield name="name">
+				<anchored width="180" height="20">
+					<top />
+					<left offset="121" />
+				</anchored>
+				<font>sheettext</font>
+				<frame name="fielddark" offset="7,5,7,5" />
+				<tooltip textres="sb_name_tooltip" />
+				<nodrag />
+				<delaykeyupdate />
+				<script>
+					function onValueChanged()
+						SorcererBloodline.onRowEdited(window.getDatabaseNode());
+						window.update();
+					end
+					function onDrop(x, y, draginfo)
+						return window.onDrop(x, y, draginfo);
+					end
+				</script>
+			</stringfield>
+			<stringcontrol name="status">
+				<anchored height="20">
+					<top />
+					<left offset="312" />
+					<right offset="-5" />
+				</anchored>
+				<font>sheetlabel</font>
+				<readonly />
+				<nodrag />
+				<script>
+					function onDrop(x, y, draginfo)
+						return window.onDrop(x, y, draginfo);
+					end
+				</script>
+			</stringcontrol>
+		</sheetdata>
+	</windowclass>
+
+	<!-- The window, bound to charsheet.<id>.sb_bloodline. Resizable; the list grows. -->
+	<windowclass name="sorcerer_bloodline">
+		<frame>utilitybox</frame>
+		<placement>
+			<size width="640" height="620" />
+		</placement>
+		<sizelimits>
+			<minimum width="600" height="520" />
+			<dynamic />
+		</sizelimits>
+		<nodelete />
+		<script>
+			local _bConfirm = false;
+			function onInit()
+				title.setValue(Interface.getString("sb_title"));
+				header.setValue(SorcererBloodline.getHeader(getDatabaseNode()));
+			end
+			function setStatus(s)
+				status.setValue(s or "");
+			end
+			function doSync()
+				local sMsg = SorcererBloodline.syncFromWindow(getDatabaseNode());
+				setStatus(sMsg);
+				for _, w in ipairs(list.getWindows()) do
+					w.update();
+				end
+			end
+			function doReimport()
+				if SorcererBloodline.hasEdits(getDatabaseNode()) and not _bConfirm then
+					_bConfirm = true;
+					setStatus(Interface.getString("sb_confirm_reimport"));
+					return;
+				end
+				_bConfirm = false;
+				setStatus(SorcererBloodline.reimport(getDatabaseNode()));
+				header.setValue(SorcererBloodline.getHeader(getDatabaseNode()));
+				for _, w in ipairs(list.getWindows()) do
+					w.update();
+				end
+			end
+		</script>
+		<sheetdata>
+			<windowtitlebar_utilitybox name="title" />
+			<windowmenubar_utilitybox name="menubar" />
+
+			<!-- Text sits on light group boxes: the utilitybox background is near-black green and
+			     the sheet fonts are black. -->
+			<genericcontrol name="box_head">
+				<anchored height="64">
+					<top offset="64" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+			</genericcontrol>
+			<stringcontrol name="header">
+				<anchored height="20">
+					<top offset="58" />
+					<left offset="38" />
+					<right offset="-38" />
+				</anchored>
+				<font>sheetlabel</font>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<stringcontrol name="hint">
+				<anchored height="34">
+					<top offset="78" />
+					<left offset="38" />
+					<right offset="-38" />
+				</anchored>
+				<font>sheettext</font>
+				<multilinespacing>16</multilinespacing>
+				<static textres="sb_hint" />
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<button_checkbox name="autoadd" source="autoadd">
+				<anchored width="20" height="20">
+					<top offset="114" />
+					<left offset="38" />
+				</anchored>
+				<tooltip textres="sb_autoadd_tooltip" />
+			</button_checkbox>
+			<label name="label_autoadd">
+				<anchored height="20">
+					<top offset="114" />
+					<left offset="62" />
+					<right offset="-200" />
+				</anchored>
+				<static textres="sb_label_autoadd" />
+			</label>
+			<button_text name="button_sync">
+				<anchored width="150">
+					<top offset="114" />
+					<right offset="-38" />
+				</anchored>
+				<state textres="sb_button_sync" />
+				<script>
+					function onButtonPress()
+						window.doSync();
+					end
+				</script>
+			</button_text>
+
+			<genericcontrol name="box_list">
+				<anchored>
+					<top offset="160" />
+					<left offset="20" />
+					<right offset="-20" />
+					<bottom offset="-104" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+			</genericcontrol>
+			<label name="col_rank">
+				<anchored width="55" height="18">
+					<top offset="162" />
+					<left offset="32" />
+				</anchored>
+				<static textres="sb_col_rank" />
+			</label>
+			<label name="col_kind">
+				<anchored width="60" height="18">
+					<top offset="162" />
+					<left offset="90" />
+				</anchored>
+				<static textres="sb_col_kind" />
+			</label>
+			<label name="col_spell">
+				<anchored width="180" height="18">
+					<top offset="162" />
+					<left offset="153" />
+				</anchored>
+				<static textres="sb_col_spell" />
+			</label>
+			<label name="col_status">
+				<anchored height="18">
+					<top offset="162" />
+					<left offset="344" />
+					<right offset="-52" />
+				</anchored>
+				<static textres="sb_col_status" />
+			</label>
+			<windowlist name="list">
+				<anchored>
+					<top offset="184" />
+					<left offset="32" />
+					<right offset="-52" />
+					<bottom offset="-110" />
+				</anchored>
+				<datasource>.entries</datasource>
+				<class>sorcerer_bloodline_row</class>
+				<sortby><field>order</field></sortby>
+			</windowlist>
+			<scrollbar_list />
+
+			<genericcontrol name="box_status">
+				<anchored height="28">
+					<bottom offset="-56" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+			</genericcontrol>
+			<stringcontrol name="status">
+				<anchored height="36">
+					<bottom offset="-52" />
+					<left offset="38" />
+					<right offset="-38" />
+				</anchored>
+				<font>sheetlabel</font>
+				<multilinespacing>16</multilinespacing>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<button_text name="button_reimport">
+				<anchored width="120">
+					<bottom offset="-14" />
+					<left offset="30" />
+				</anchored>
+				<state textres="sb_button_reimport" />
+				<script>
+					function onButtonPress()
+						window.doReimport();
+					end
+				</script>
+			</button_text>
+
+			<resize_utilitybox />
+		</sheetdata>
+	</windowclass>
+</root>

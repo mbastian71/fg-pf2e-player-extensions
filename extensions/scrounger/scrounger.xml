@@ -1,0 +1,512 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<!-- Scrounger: Cobble Together window (Magical Scrounger), Inventory tab button.
+     Logic in scripts/scrounger.lua -->
+<root>
+	<string name="sc_title">Cobble Together (Magical Scrounger)</string>
+	<string name="sc_button_tooltip">Cobble Together: magic items Magical Scrounger can make</string>
+	<string name="sc_hint">Common, magical, held / wielded / worn, no consumables, runes or items with runes. Orange: check by hand. Click a name for details; drag the link icon to the inventory.</string>
+	<string name="sc_label_search">Search</string>
+	<string name="sc_search_tooltip">All words must appear in the name, traits, type, usage, craft requirements or description. "two words" = phrase, -word = without.</string>
+	<string name="sc_label_maxlevel">Max level</string>
+	<string name="sc_label_check">Show items to check</string>
+	<string name="sc_label_excluded">Show excluded</string>
+	<string name="sc_col_level">Lvl</string>
+	<string name="sc_col_name">Item</string>
+	<string name="sc_col_type">Type</string>
+	<string name="sc_col_usage">Usage</string>
+	<string name="sc_col_note">Match / note</string>
+	<string name="sc_button_rescan">Re-read modules</string>
+
+	<!-- Sack button at the left end of the inventory list header (before "#"); only with the feat
+	     and switched on (/sc on). PFRPG2 icon char_activities_sack (30x30, drawn at 20x20). -->
+	<windowclass name="charsheet_inventory" merge="join">
+		<sheetdata>
+			<buttoncontrol name="sc_open">
+				<anchored to="inventorylist" position="aboveleft" offset="2,0" width="20" height="20" />
+				<icon normal="char_activities_sack" pressed="char_activities_sack" />
+				<tooltip textres="sc_button_tooltip" />
+				<script>
+					-- Follows the character's on/off field live (no reopening the sheet needed).
+					local _sWatch = nil;
+					function onInit()
+						update();
+						_sWatch = Scrounger.enabledPath(window.getDatabaseNode());
+						if _sWatch then
+							DB.addHandler(_sWatch, "onAdd", update);
+							DB.addHandler(_sWatch, "onUpdate", update);
+						end
+					end
+					function onClose()
+						if _sWatch then
+							DB.removeHandler(_sWatch, "onAdd", update);
+							DB.removeHandler(_sWatch, "onUpdate", update);
+						end
+					end
+					function update()
+						setVisible(Scrounger.showButton(window.getDatabaseNode()));
+					end
+					function onButtonPress()
+						Scrounger.openWindow(window.getDatabaseNode());
+					end
+				</script>
+			</buttoncontrol>
+		</sheetdata>
+	</windowclass>
+
+	<!-- One item row (no database node; filled by setData). -->
+	<windowclass name="scrounger_row">
+		<margins control="0,0,0,2" />
+		<script>
+			local _t = nil;
+			function setData(t)
+				_t = t;
+				link.setValue("item", t.rec.path);
+				level.setValue(tostring(t.rec.level));
+				name.setValue(t.rec.name);
+				itype.setValue(t.rec.subtype ~= "" and t.rec.subtype or t.rec.type);
+				usage.setValue(t.rec.usage);
+				local sColor = nil;
+				if t.status == "check" then
+					sColor = "FFB05000";
+				elseif t.status == "no" then
+					sColor = "FF808080";
+				end
+				level.setColor(sColor);
+				name.setColor(sColor);
+				itype.setColor(sColor);
+				usage.setColor(sColor);
+				note.setColor(sColor);
+				setSnippet(nil);
+			end
+			function getData()
+				return _t;
+			end
+			local _bMatch = true;
+			function setMatch(b, sSnippet)
+				_bMatch = b;
+				setSnippet(sSnippet);
+			end
+			function isMatch()
+				return _bMatch;
+			end
+			-- The note shows the search snippet, else the reason (check / excluded), else the
+			-- craft requirement.
+			function setSnippet(s)
+				if not _t then
+					return;
+				end
+				if s then
+					note.setValue(s);
+				elseif _t.status ~= "ok" then
+					note.setValue(string.upper(_t.status) .. ": " .. (_t.reason or ""));
+				elseif _t.rec.craft ~= "" then
+					note.setValue("Req: " .. _t.rec.craft);
+				else
+					note.setValue("");
+				end
+			end
+			function select()
+				if _t and windowlist and windowlist.window.showDetail then
+					windowlist.window.showDetail(_t);
+				end
+			end
+		</script>
+		<sheetdata>
+			<linkcontrol name="link">
+				<anchored width="20" height="20">
+					<top />
+					<left />
+				</anchored>
+				<class>item</class>
+				<readonly />
+			</linkcontrol>
+			<stringcontrol name="level">
+				<anchored width="26" height="20">
+					<top />
+					<left offset="24" />
+				</anchored>
+				<font>sheettext</font>
+				<center />
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<stringcontrol name="name">
+				<anchored width="210" height="20">
+					<top />
+					<left offset="54" />
+				</anchored>
+				<font>sheettext</font>
+				<readonly />
+				<nodrag />
+				<cursor hover="hand" />
+				<script>
+					function onClickDown()
+						return true;
+					end
+					function onClickRelease()
+						window.select();
+						return true;
+					end
+				</script>
+			</stringcontrol>
+			<stringcontrol name="itype">
+				<anchored width="130" height="20">
+					<top />
+					<left offset="268" />
+				</anchored>
+				<font>sheetlabel</font>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<stringcontrol name="usage">
+				<anchored width="110" height="20">
+					<top />
+					<left offset="402" />
+				</anchored>
+				<font>sheetlabel</font>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<stringcontrol name="note">
+				<anchored height="20">
+					<top />
+					<left offset="516" />
+					<right offset="-2" />
+				</anchored>
+				<font>sheetlabel</font>
+				<readonly />
+				<nodrag />
+				<script>
+					function onClickDown()
+						return true;
+					end
+					function onClickRelease()
+						window.select();
+						return true;
+					end
+				</script>
+			</stringcontrol>
+		</sheetdata>
+	</windowclass>
+
+	<!-- The window: not bound to the database; setCharacter(path, search) fills it. -->
+	<windowclass name="scrounger">
+		<frame>utilitybox</frame>
+		<placement>
+			<size width="860" height="760" />
+		</placement>
+		<sizelimits>
+			<minimum width="760" height="560" />
+			<dynamic />
+		</sizelimits>
+		<nodelete />
+		<script>
+			local _sChar = "";
+			local _q = { pos = {}, neg = {} };
+			local _bFilling = false;
+			local _nTotal = 0;
+			local _nShown = 0;
+			local _bOpened = false;
+			function onInit()
+				title.setValue(Interface.getString("sc_title"));
+				_bFilling = true;
+				show_check.setValue(1);
+				_bFilling = false;
+			end
+			function setCharacter(sPath, sSearch)
+				-- Same character again: keep the max level the user may have typed.
+				local bNewChar = (sPath or "") ~= _sChar or not _bOpened;
+				_bOpened = true;
+				_sChar = sPath or "";
+				local nodeChar = (_sChar ~= "") and DB.findNode(_sChar) or nil;
+				header.setValue(Scrounger.getHeader(nodeChar));
+				_bFilling = true;
+				if nodeChar and bNewChar then
+					maxlevel.setValue(Scrounger.getMaxLevel(nodeChar));
+				end
+				if sSearch and sSearch ~= "" then
+					search.setValue(sSearch);
+				end
+				_bFilling = false;
+				rebuild();
+			end
+			function rebuild()
+				if _bFilling then
+					return;
+				end
+				list.closeAll();
+				local aRows = Scrounger.getCandidates(maxlevel.getValue(), show_check.getValue() == 1,
+					show_excluded.getValue() == 1);
+				_nTotal = #aRows;
+				for _, t in ipairs(aRows) do
+					local w = list.createWindow();
+					w.setData(t);
+				end
+				applySearch();
+			end
+			function applySearch()
+				if _bFilling then
+					return;
+				end
+				_q = Scrounger.parseQuery(search.getValue());
+				-- Match and count here (not in onFilter, which FG may run later).
+				_nShown = 0;
+				for _, w in ipairs(list.getWindows()) do
+					local t = w.getData();
+					local bMatch, sSnippet = false, nil;
+					if t then
+						bMatch, sSnippet = Scrounger.matchRecord(t.rec, _q);
+					end
+					w.setMatch(bMatch, sSnippet);
+					if bMatch then
+						_nShown = _nShown + 1;
+					end
+				end
+				list.applyFilter();
+				count.setValue(string.format("%d of %d items", _nShown, _nTotal));
+			end
+			function filterRow(w)
+				return w.isMatch();
+			end
+			function showDetail(t)
+				detail.setValue(Scrounger.getDetail(t.rec, t.status, t.reason));
+			end
+			function doRescan()
+				Scrounger.scanItems(true);
+				rebuild();
+			end
+		</script>
+		<sheetdata>
+			<windowtitlebar_utilitybox name="title" />
+			<windowmenubar_utilitybox name="menubar" />
+
+			<!-- Text sits on light group boxes (the utilitybox background is dark). -->
+			<genericcontrol name="box_head">
+				<anchored height="86">
+					<top offset="64" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+			</genericcontrol>
+			<stringcontrol name="header">
+				<anchored height="20">
+					<top offset="58" />
+					<left offset="38" />
+					<right offset="-38" />
+				</anchored>
+				<font>sheetlabel</font>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<stringcontrol name="hint">
+				<anchored height="34">
+					<top offset="78" />
+					<left offset="38" />
+					<right offset="-38" />
+				</anchored>
+				<font>sheettext</font>
+				<multilinespacing>16</multilinespacing>
+				<static textres="sc_hint" />
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<label name="label_search">
+				<anchored width="50">
+					<top offset="118" />
+					<left offset="38" />
+				</anchored>
+				<static textres="sc_label_search" />
+			</label>
+			<stringcontrol name="search">
+				<anchored height="20">
+					<top offset="118" />
+					<left offset="94" />
+					<right offset="-420" />
+				</anchored>
+				<font>sheettext</font>
+				<frame name="fielddark" offset="7,5,7,5" />
+				<tooltip textres="sc_search_tooltip" />
+				<nodrag />
+				<script>
+					function onValueChanged()
+						window.applySearch();
+					end
+				</script>
+			</stringcontrol>
+			<label name="label_maxlevel">
+				<anchored width="62">
+					<top offset="118" />
+					<right offset="-344" />
+				</anchored>
+				<static textres="sc_label_maxlevel" />
+			</label>
+			<numbercontrol name="maxlevel">
+				<anchored width="30" height="20">
+					<top offset="118" />
+					<right offset="-306" />
+				</anchored>
+				<font>sheetnumber</font>
+				<frame name="fielddark" offset="7,5,7,5" />
+				<min>0</min>
+				<max>25</max>
+				<delaykeyupdate />
+				<script>
+					function onValueChanged()
+						window.rebuild();
+					end
+				</script>
+			</numbercontrol>
+			<buttonc_checkbox name="show_check">
+				<anchored width="20" height="20">
+					<top offset="118" />
+					<right offset="-270" />
+				</anchored>
+				<script>
+					function onValueChanged()
+						window.rebuild();
+					end
+				</script>
+			</buttonc_checkbox>
+			<label name="label_check">
+				<anchored width="130">
+					<top offset="118" />
+					<right offset="-138" />
+				</anchored>
+				<static textres="sc_label_check" />
+			</label>
+			<buttonc_checkbox name="show_excluded">
+				<anchored width="20" height="20">
+					<top offset="118" />
+					<right offset="-114" />
+				</anchored>
+				<script>
+					function onValueChanged()
+						window.rebuild();
+					end
+				</script>
+			</buttonc_checkbox>
+			<label name="label_excluded">
+				<anchored width="80">
+					<top offset="118" />
+					<right offset="-32" />
+				</anchored>
+				<static textres="sc_label_excluded" />
+			</label>
+
+			<genericcontrol name="box_list">
+				<anchored>
+					<top offset="172" />
+					<left offset="20" />
+					<right offset="-20" />
+					<bottom offset="-230" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+			</genericcontrol>
+			<label name="col_level">
+				<anchored width="26" height="18">
+					<top offset="174" />
+					<left offset="56" />
+				</anchored>
+				<static textres="sc_col_level" />
+			</label>
+			<label name="col_name">
+				<anchored width="210" height="18">
+					<top offset="174" />
+					<left offset="86" />
+				</anchored>
+				<static textres="sc_col_name" />
+			</label>
+			<label name="col_type">
+				<anchored width="130" height="18">
+					<top offset="174" />
+					<left offset="300" />
+				</anchored>
+				<static textres="sc_col_type" />
+			</label>
+			<label name="col_usage">
+				<anchored width="110" height="18">
+					<top offset="174" />
+					<left offset="434" />
+				</anchored>
+				<static textres="sc_col_usage" />
+			</label>
+			<label name="col_note">
+				<anchored height="18">
+					<top offset="174" />
+					<left offset="548" />
+					<right offset="-52" />
+				</anchored>
+				<static textres="sc_col_note" />
+			</label>
+			<windowlist name="list">
+				<anchored>
+					<top offset="196" />
+					<left offset="32" />
+					<right offset="-52" />
+					<bottom offset="-236" />
+				</anchored>
+				<class>scrounger_row</class>
+				<script>
+					function onFilter(w)
+						return window.filterRow(w);
+					end
+					-- No onSortCompare: the rows are created in order (Scrounger.getCandidates sorts
+					-- them), and a compare per new row would be slow with hundreds of rows.
+				</script>
+			</windowlist>
+			<scrollbar_list />
+
+			<genericcontrol name="box_detail">
+				<anchored height="150">
+					<bottom offset="-60" />
+					<left offset="30" />
+					<right offset="-30" />
+				</anchored>
+				<frame name="groupbox" offset="12,12,12,12" />
+				<disabled />
+			</genericcontrol>
+			<stringcontrol name="detail">
+				<anchored height="160">
+					<bottom offset="-56" />
+					<left offset="38" />
+					<right offset="-56" />
+				</anchored>
+				<font>sheettext</font>
+				<multilinespacing>16</multilinespacing>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<scrollbar name="scroll_detail">
+				<anchored to="detail" />
+				<target>detail</target>
+			</scrollbar>
+
+			<stringcontrol name="count">
+				<anchored width="200" height="20">
+					<bottom offset="-16" />
+					<left offset="34" />
+				</anchored>
+				<font>sheetlabel</font>
+				<readonly />
+				<nodrag />
+			</stringcontrol>
+			<button_text name="button_rescan">
+				<anchored width="130">
+					<bottom offset="-14" />
+					<right offset="-40" />
+				</anchored>
+				<state textres="sc_button_rescan" />
+				<script>
+					function onButtonPress()
+						window.doRescan();
+					end
+				</script>
+			</button_text>
+
+			<resize_utilitybox />
+		</sheetdata>
+	</windowclass>
+</root>

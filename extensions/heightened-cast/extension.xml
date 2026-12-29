@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<!-- Cast a spell heightened to a chosen rank from one sheet entry. -->
+<root version="3.0" release="21.0">
+	<properties>
+		<name>PF2e: Heightened Cast</name>
+		<version>0.1.1</version>
+		<author>mbastian71</author>
+		<description>One spell entry, any rank. Cast or prepare a spell at a higher rank from the window (/hc, or the arrow button in a spell class header) or from chat (/hc 6 Fireball, /hc prepare 5 Fireball @wizard); the window shows its actions at that rank, ready to roll. Spontaneous casters heighten only signature spells (checkbox on the spell row, /hc signatures converts old (S) name prefixes once): a cast spends a slot of that rank, shown as ^N in the rank header (right-click to undo). Prepared casters get a copy named 'Fireball (Rank 5)' in that rank's list. The original entry never changes. Per character: /hc on (or opening the window) switches it on, /hc off hides it again and keeps the data. /hc help</description>
+		<ruleset>
+			<name>PFRPG2</name>
+		</ruleset>
+	</properties>
+
+	<announcement text="PF2e: Heightened Cast v0.1.1 - off by default; /hc on (or /hc) switches it on for your character, /hc help" font="emotefont" />
+
+	<base>
+		<includefile source="heightened_cast.xml" />
+		<script name="HeightenedCast" file="scripts/heightened_cast.lua" />
+	</base>
+</root>
