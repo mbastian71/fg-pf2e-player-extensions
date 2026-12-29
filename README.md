@@ -24,7 +24,7 @@ all commands.
 
 ## Good to know
 
-- **Early version (0.1).** They are in use in one group; not every function has been tried in a live game yet.
+- **Early version.** They are in use in one group; not every function has been tried in a live game yet.
 - **Heightened Cast** isn't for innate spells or for archetypes without signature spells (Halcyon Speaker, Oatia Skysage). Other
   spellcasting archetypes get 1 to 3 signature spells in total.
 - **Arcane Evolution: which spells count?** Your repertoire, and the book in its window: drop the spells you learned there. As a house rule,
