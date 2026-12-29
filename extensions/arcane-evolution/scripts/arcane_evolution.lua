@@ -7,15 +7,14 @@
 -- The window (/ae, or the button in the target spell class header) lists every arcane spell the
 -- character has (the "pool"):
 --   * the target class (the sorcerer repertoire): picking one makes it a signature spell today;
---   * every other spell class whose tradition is arcane (not focus classes): e.g. a wizard
---     dedication's spellbook; a class labelled "Halcyon ..." counts whole, whatever each
+--   * the Arcane Evolution book on the character (ae_book): spell records dropped on the window
+--     (the spells learned with Learn a Spell);
+--   * only if switched on with /ae others on (ae_others = 1), a house rule: every other spell class
+--     whose tradition is arcane (not focus classes): e.g. a wizard dedication's spellbook; a class labelled "Halcyon ..." counts whole, whatever each
 --     spell's own traditions (halcyon spells come from all four lists but count as the class's
 --     tradition), other classes only with spells that have "arcane" in their traditions (or none
---     recorded: shown as "check");
---   * the Arcane Evolution book on the character (ae_book): spell records dropped on the window
---     (the spells learned with Learn a Spell).
--- Other arcane classes and Halcyon spells counting directly is the user's table ruling, a remnant of
--- pre-Remaster Arcane Evolution (one spellbook for everything arcane, Halcyon Speaker included).
+--     recorded: shown as "check").
+-- The house rule follows the pre-Remaster feat, where one spellbook held everything arcane.
 -- Halcyon spells (no other non-repertoire source) only go up to the highest rank the character has
 -- Halcyon slots for.
 -- The pick is stored in ae_pick on the character. An added spell is a copy in the target
@@ -289,9 +288,10 @@ local function collectPool(nodeChar)
 	local t = {};
 	local nodeTarget = getTargetClass(nodeChar);
 	local sTarget = nodeTarget and DB.getPath(nodeTarget) or "";
+	local bOthers = DB.getValue(nodeChar, "ae_others", 0) == 1;
 	for _, nodeClass in pairs(DB.getChildList(nodeChar, "spellset")) do
 		local bTarget = DB.getPath(nodeClass) == sTarget;
-		if bTarget or isArcaneClass(nodeClass) then
+		if bTarget or (bOthers and isArcaneClass(nodeClass)) then
 			local sLabel = trim(DB.getValue(nodeClass, "label", ""));
 			local bHalcyon = isHalcyonClass(nodeClass);
 			forEachEntry(nodeClass, function(nodeSpell, nListRank)
@@ -610,6 +610,14 @@ function pick(nodeChar, sKey, nRank)
 		end
 		nUse = nUse or r.aRanks[1];
 	end
+	-- Before the old pick goes: a spell whose module isn't loaded can't be added.
+	local nodeSource = nil;
+	if r.sMode == "add" then
+		nodeSource = DB.findNode(r.sSourcePath or "");
+		if not nodeSource then
+			return r.sName .. ": the spell record is not loaded (is its module open?)." .. (tPick and (" " .. tPick.sName .. " stays your pick.") or "");
+		end
+	end
 	if tPick then
 		clearPick(nodeChar);
 	end
@@ -625,11 +633,6 @@ function pick(nodeChar, sKey, nRank)
 		DB.setValue(nodePick, "sethc", "number", bSetHC and 1 or 0);
 		DB.setValue(nodePick, "rank", "number", r.nBase or 0);
 	else
-		local nodeSource = DB.findNode(r.sSourcePath or "");
-		if not nodeSource then
-			DB.deleteNode(nodePick);
-			return r.sName .. ": the spell record is not loaded (is its module open?).";
-		end
 		local nodeNew = copySpell(nodeSource, nodeTarget, nUse);
 		if not nodeNew then
 			DB.deleteNode(nodePick);
@@ -811,6 +814,7 @@ local HELP = {
 	"/ae clear  take back the current pick",
 	"/ae list  arcane spells that can be picked",
 	"/ae target <spell class label>  the repertoire the pick goes into (default: Sorcerer)",
+	"/ae others on | off  house rule, off by default: spells of your other arcane spell classes (a wizard dedication, Halcyon) count without being in the book. Ask your GM",
 	"/ae unlearn <spell>  remove a spell from the Arcane Evolution book (drop spell records on the window to add them)",
 };
 
@@ -855,6 +859,20 @@ local function cmdTarget(nodeChar, sLabel)
 	say("no spell class labelled '" .. sLabel .. "'.");
 end
 
+local function cmdOthers(nodeChar, sArg)
+	sArg = string.lower(sArg);
+	if sArg == "on" or sArg == "off" then
+		if not canEdit(nodeChar) then
+			say("that is not your character.");
+			return;
+		end
+		DB.setValue(nodeChar, "ae_others", "number", (sArg == "on") and 1 or 0);
+		refreshWindow(nodeChar);
+	end
+	local bOn = DB.getValue(nodeChar, "ae_others", 0) == 1;
+	say("spells of other arcane spell classes " .. (bOn and "count (house rule); /ae others off ends that." or "don't count; only the repertoire and the book do. /ae others on changes that (house rule, ask your GM)."));
+end
+
 function onSlashCommand(_, sParams)
 	local sArgs = trim(sParams);
 	local sCmd, sRest = string.match(sArgs, "^(%a+)%s*(.*)$");
@@ -886,6 +904,8 @@ function onSlashCommand(_, sParams)
 		cmdList(nodeChar);
 	elseif sCmd == "target" then
 		cmdTarget(nodeChar, sRest);
+	elseif sCmd == "others" then
+		cmdOthers(nodeChar, sRest);
 	elseif sCmd == "unlearn" then
 		say(removeFromBook(nodeChar, sRest));
 	else
@@ -895,6 +915,6 @@ end
 
 --
 function onInit()
-	Comm.registerSlashHandler(SLASH, onSlashCommand, "[on | off | pick <spell> [@rank] | clear | list | target <class> | unlearn <spell> | help]");
+	Comm.registerSlashHandler(SLASH, onSlashCommand, "[on | off | pick <spell> [@rank] | clear | list | target <class> | others <on | off> | unlearn <spell> | help]");
 end
 

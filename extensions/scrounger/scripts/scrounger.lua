@@ -68,7 +68,8 @@ end
 local function isArmament(rec)
 	local s = kindText(rec);
 	return string.find(s, "weapon", 1, true) ~= nil or string.find(s, "armor", 1, true) ~= nil
-		or string.find(s, "shield", 1, true) ~= nil or string.find(s, "handwraps", 1, true) ~= nil;
+		or string.find(s, "shield", 1, true) ~= nil or string.find(s, "handwraps", 1, true) ~= nil
+		or string.find(string.lower(rec.name or ""), "handwraps", 1, true) ~= nil;
 end
 
 -- A weapon, armor or shield whose name starts with "+N" or whose description calls it a

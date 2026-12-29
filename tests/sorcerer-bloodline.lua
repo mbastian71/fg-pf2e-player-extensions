@@ -250,7 +250,19 @@ DB.setValue(DB.findNode(C .. ".classes.id-00001"), "name", "string", "Wizard");
 check(not getRowInfo(row(11)).bAvailable and string.find(getRowInfo(row(11)).sStatus, "Basic Bloodline Spell", 1, true), "dedication: initial focus needs the feat");
 set(C .. ".featlist.id-00003.name", "Basic Bloodline Spell");
 check(getRowInfo(row(11)).bAvailable, "dedication with the feat: available");
+check(not getRowInfo(row(3)).bAvailable and string.find(getRowInfo(row(3)).sStatus, "may choose", 1, true) ~= nil, "dedication: gifts only listed");
+for i = 1, 4 do DB.setValue(row(i), "added", "number", 0) end
+for _, r in ipairs({ 2, 3 }) do for _, v in ipairs(DB.getChildList(S .. ".levels.level" .. r .. ".spells")) do DB.deleteNode(v) end end
+nCalls = #aAutoCalls; syncCharacter(DB.findNode(C));
+local bGift = false; for i = nCalls + 1, #aAutoCalls do bGift = bGift or string.find(aAutoCalls[i], "|Sorcerer|", 1, true) ~= nil end
+check(not bGift, "dedication: no gift is added");
 DB.setValue(DB.findNode(C .. ".classes.id-00001"), "name", "string", "Sorcerer");
+-- A player's machine without the module: tried, but not remembered as missing
+Session.IsHost = false; local fYes = AutomationManager.processAutomation; AutomationManager.processAutomation = function() return "unable" end
+local _, aNo = syncCharacter(DB.findNode(C)); local nFailed = 0;
+for i = 1, 13 do nFailed = nFailed + (row(i) and DB.getValue(row(i), "addfail", 0) or 0) end
+check(#aNo > 0 and nFailed == 0, "player without the module: nothing blocks the GM's next try");
+Session.IsHost = true; AutomationManager.processAutomation = fYes; syncCharacter(DB.findNode(C));
 
 -- Opt-out: /sb off hides everything for this character, keeps the data; /sb on restores
 local WK = F .. ".levels.level1.spells.id-00001";   -- Ward of Kin, the initial focus spell

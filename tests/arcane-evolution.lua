@@ -161,6 +161,11 @@ check(DB.getPath(getTargetClass(DB.findNode(C))) == S, "target: Sorcerer");
 
 -- Pool
 local function rowsByKey(bAll) local t = {}; for _, r in ipairs(getRows(C, "", bAll)) do t[r.sKey] = r end return t end
+fSlash("ae", "others");
+check(string.find(last(), "don't count", 1, true) ~= nil and rowsByKey(true)["fog veil"] == nil and rowsByKey(true)["soft mend"] == nil and rowsByKey(true)["glimmer bolt"].sSources == "Sorcerer",
+	"by default only the repertoire and the book count");
+bOwner = false; fSlash("ae", "others on"); check(DB.getValue(C .. ".ae_others", 0) == 0, "not owner: /ae others on refused"); bOwner = true;
+fSlash("ae", "others on");
 local R = rowsByKey(true);
 check(R["glimmer bolt"] and R["glimmer bolt"].sMode == "signature" and R["glimmer bolt"].sEntryPath == sBolt1, "repertoire spell (B mark, two ranks): signature, lowest-rank entry");
 check(R["glimmer bolt"].sSources == "Sorcerer, Wizard Spellcasting", "sources merged: " .. tostring(R["glimmer bolt"].sSources));
@@ -219,6 +224,9 @@ check(R["star lattice"] and R["star lattice"].bBook and R["star lattice"].sMode 
 fSlash("ae", "pick star lattice @6");
 sEntry = DB.getValue(C .. ".ae_pick.entry", "");
 check(DB.getValue(sEntry .. ".name", "") == "Star Lattice (AE)" and string.find(sEntry, "level6", 1, true) ~= nil, "/ae pick ... @6 adds the record at rank 6");
+-- A book spell whose module isn't loaded: refused, the old pick stays
+set(C .. ".ae_book.id-far.name", "Far Spell"); set(C .. ".ae_book.id-far.level", 1); set(C .. ".ae_book.id-far.link", { class = "spelldesc", ref = "spell.gone" });
+check(string.find(pick(nodeC, "far spell"), "stays your pick", 1, true) ~= nil and DB.findNode(sEntry) ~= nil and DB.getValue(C .. ".ae_pick.entry", "") == sEntry, "record not loaded: the old pick stays");
 fSlash("ae", "unlearn grove song");
 check(rowsByKey(true)["grove song"] == nil, "/ae unlearn");
 

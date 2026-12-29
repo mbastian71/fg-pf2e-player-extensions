@@ -228,7 +228,7 @@ function isEnabled(nodeAny)
 	return nodeChar ~= nil and dataNode(nodeChar) ~= nil and DB.getValue(nodeChar, "sb_enabled", 0) == 1;
 end
 
-local OFF_MSG = "Sorcerer Bloodline is off for this character; /sb on switches it back on.";
+local OFF_MSG = "Sorcerer Bloodline is off for this character; /sb on switches it on.";
 
 -- Switches a character on or off; returns a message. Off keeps the bloodline list and every
 -- spell already on the sheet; it only stops showing, colouring, sorting and adding.
@@ -301,9 +301,18 @@ local function isSorcerer(nodeChar)
 	return false;
 end
 
+-- Whether the bloodline comes from the Sorcerer Dedication. That grants no sorcerous gifts (cantrip and
+-- one spell per rank): the player chooses the spells for the archetype's slots.
+local function isArchetype(nodeChar)
+	return #DB.getChildList(nodeChar, "classes") > 0 and not isSorcerer(nodeChar);
+end
+
 -- Whether the character can have this entry yet, and why not.
 local function availability(nodeChar, nodeData, nodeRow)
 	local sKind = DB.getValue(nodeRow, "kind", "");
+	if (sKind == "cantrip" or sKind == "spell") and isArchetype(nodeChar) then
+		return false, "not granted by Sorcerer Dedication; you may choose it";
+	end
 	if sKind == "spell" then
 		local nRank = DB.getValue(nodeRow, "rank", 0);
 		local nodeClass = findClass(nodeChar, DB.getValue(nodeData, "spellclass", ""));
@@ -743,7 +752,10 @@ local function syncRows(nodeChar, nodeData, bFromTrigger, aAdded, aFailed)
 							DB.setValue(nodeRow, "added", "number", 1);
 							table.insert(aAdded, sName .. " (" .. rankLabel(nodeRow) .. ", " .. sClass .. ")");
 						else
-							DB.setValue(nodeRow, "addfail", "number", 1);
+							-- Only the GM's machine remembers this: a player's may just lack the module.
+							if Session.IsHost then
+								DB.setValue(nodeRow, "addfail", "number", 1);
+							end
 							table.insert(aFailed, sName);
 						end
 					end
@@ -925,7 +937,7 @@ function onSlashCommand(_, sParams)
 		return;
 	end
 	-- import, strip and sync only for characters that are switched on (/sb or /sb on).
-	if sCmd ~= "" and dataNode(nodeChar) and not isEnabled(nodeChar) then
+	if sCmd ~= "" and not isEnabled(nodeChar) then
 		say(OFF_MSG);
 		return;
 	end

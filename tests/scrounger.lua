@@ -94,6 +94,7 @@ s, r = cls("Glowing"); check(s == "no" and r == "rune", "rune excluded");
 s, r = cls("Snake Knife"); check(s == "no" and r == "has runes", "+1 striking weapon excluded");
 check(cls("Calm Club") == "ok", "+1 status bonus is not a rune");
 s, r = cls("+1 Hand Wrappings"); check(s == "no" and r == "has runes", "+1 in the name excluded");
+check(classify({ name = "+1 Handwraps of Sparks", type = "Worn Items", subtype = "", itemtype = "", traits = "Invested, Magical", level = 2, usage = "worn gloves", desc = "" }, 8) == "no", "handwraps with runes excluded, although their type is a worn item");
 check(cls("Brave Buckler") == "ok", "shield: magic by type, usage missing is ok for armaments");
 s, r = cls("Star Sticker"); check(s == "check" and string.find(r, "affixed"), "affixed item: check");
 s, r = cls("Ink of Wings"); check(s == "no" and string.find(r, "tattoo"), "tattoo excluded");

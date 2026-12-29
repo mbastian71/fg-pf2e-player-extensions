@@ -3,7 +3,7 @@
 <root version="3.0" release="21.0">
 	<properties>
 		<name>PF2e: Arcane Evolution</name>
-		<version>0.1.0</version>
+		<version>0.2.0</version>
 		<author>mbastian71</author>
 		<description>Sorcerer feat Arcane Evolution: a window (/ae, or the button in the repertoire's header) lists every arcane spell of the character (sorcerer repertoire, other arcane spell classes such as a wizard spellbook or Halcyon Speaker, and an Arcane Evolution book filled by dropping spell records). Pick one: a repertoire spell becomes a signature spell, any other is added to the repertoire at a rank you choose; the pick stays across overnight rests until you pick another. Opt-in per character (/ae off takes back the pick). /ae help</description>
 		<ruleset>
@@ -11,7 +11,7 @@
 		</ruleset>
 	</properties>
 
-	<announcement text="PF2e: Arcane Evolution v0.1.0 - off by default; /ae on (or /ae) switches it on for your character, /ae help" font="emotefont" />
+	<announcement text="PF2e: Arcane Evolution v0.2.0 - off by default; /ae on (or /ae) switches it on for your character, /ae help" font="emotefont" />
 
 	<base>
 		<includefile source="arcane_evolution.xml" />

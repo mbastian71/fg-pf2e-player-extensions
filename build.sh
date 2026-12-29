@@ -80,7 +80,7 @@ for n in "${names[@]}"; do
     failed+=("$n")
     continue
   fi
-  (cd "$src" && zip -qr "../../dist/$n.ext" . -x '*.swp' '.*')
+  (cd "$src" && zip -qr "../../dist/$n.ext" . -x '*.swp' '.*' '*/.*')
   echo "built dist/$n.ext"
   if [ $install -eq 1 ]; then
     cp "dist/$n.ext" "$FGDATA/extensions/"
